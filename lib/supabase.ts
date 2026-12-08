@@ -30,6 +30,9 @@ export type Item = {
   dateTBC: boolean;
   dateLocked: boolean;
   neededFor: string;
+  reviewLink: string;
+  releaseLink: string;
+  closeOk: boolean;
   postedOn: string[];
   boostedOn: string;
   collab: string;
@@ -49,13 +52,13 @@ export type Item = {
 
 const ITEM_COLS: Record<string, string> = {
   id: "id", series: "series", type: "type", title: "title",
-  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc", dateLocked: "date_locked", neededFor: "needed_for",
+  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc", dateLocked: "date_locked", neededFor: "needed_for", reviewLink: "review_link", releaseLink: "release_link", closeOk: "close_ok",
   postedOn: "posted_on", boostedOn: "boosted_on", collab: "collab",
   stage: "stage", waiting: "waiting", approvals: "approvals",
   boostStart: "boost_start", boostDays: "boost_days", notes: "notes", changedAt: "changed_at",
 };
 const DATE_KEYS: Record<string, true> = { postDate: true, editDue: true, boostStart: true };
-const EMPTY: Record<string, unknown> = { postedOn: [], approvals: {}, boostDays: 0, dateTBC: false, dateLocked: false };
+const EMPTY: Record<string, unknown> = { postedOn: [], approvals: {}, boostDays: 0, dateTBC: false, dateLocked: false, closeOk: false };
 
 export function itemToRow(obj: Record<string, unknown>): Record<string, unknown> {
   const r: Record<string, unknown> = {};

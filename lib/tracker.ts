@@ -114,6 +114,14 @@ export function startTracker(): () => void {
   let S: Settings = clone(DEFAULTS);
   let OWN: { linkLive: boolean; locks: Record<string, Lock> } = { linkLive: false, locks: {} };
   let itemRows: any[] = [], spendRows: any[] = [], lockRows: any[] = [];
+  let comments: any[] = [], events: any[] = [], reviewLinks: any[] = [];
+  let seen: Record<string, boolean> = {};
+  let commentDraft: Record<string, { body: string; time: string }> = {};
+  let showAddressed: Record<string, boolean> = {};
+  let openReviews: Record<string, boolean> = {};
+  let openBudget: Record<string, boolean> = {};
+  let closePrompt: Record<string, string> = {};
+  const rvBlocks: Record<string, { box: any; head: any; frame: any; rest: any; url: string }> = {};
   let role: Role | null = null;
   let user: any = null;
   let loaded = false, pending = false;
@@ -290,6 +298,8 @@ export function startTracker(): () => void {
     OWN = { linkLive: !!S.linkLive, locks: lk };
   }
   function check<T>(r: { data: T; error: any }): T { if (r.error) throw r.error; return r.data; }
+  // Reviews and alerts are extras: if their tables aren't there yet, the rest still loads.
+  function soft(r: { data: any; error: any }): any[] { if (r.error) { console.warn("Reviews/alerts not available:", r.error.message); return []; } return r.data || []; }
 
   // Each fetch returns a function that stores its result, so a stale load can be dropped.
   function fetchTable(name: string): Promise<() => void> {
@@ -297,17 +307,26 @@ export function startTracker(): () => void {
     if (!role) {
       if (name === "items") return Promise.resolve(sb.from("public_calendar").select("*")).then((r) => { const d = check(r) || []; return () => { itemRows = d; }; });
       if (name === "settings") return Promise.resolve(sb.from("public_settings").select("*").maybeSingle()).then((r) => { const d = check(r); return () => { S = mergeSettings(rowToSettings(d)); }; });
-      return Promise.resolve(() => { if (name === "spend") spendRows = []; if (name === "locks") lockRows = []; });
+      return Promise.resolve(() => { if (name === "spend") spendRows = []; if (name === "locks") lockRows = []; comments = []; events = []; reviewLinks = []; });
     }
     if (name === "items") return Promise.resolve(sb.from("items").select("*")).then((r) => { const d = check(r) || []; return () => { itemRows = d; }; });
     if (name === "settings") return Promise.resolve(sb.from("settings").select("*").eq("id", 1).maybeSingle()).then((r) => { const d = check(r); return () => { S = mergeSettings(rowToSettings(d)); }; });
+    if (name === "comments") return Promise.resolve(sb.from("comments").select("*").order("created_at")).then((r) => { const d = soft(r); return () => { comments = d; }; });
+    if (name === "review_links") return Promise.resolve(sb.from("review_links").select("*").order("added_at")).then((r) => { const d = soft(r); return () => { reviewLinks = d; }; });
+    if (name === "events") {
+      const since = new Date(Date.now() - 21 * 86400000).toISOString();
+      return Promise.all([
+        Promise.resolve(sb.from("events").select("*").gte("created_at", since).order("created_at", { ascending: false }).limit(400)),
+        Promise.resolve(sb.from("event_seen").select("event_id")),
+      ]).then(([a, b]) => { const d = soft(a), sn = soft(b); return () => { events = d; seen = {}; sn.forEach((x: any) => { seen[x.event_id] = true; }); }; });
+    }
     if (!seesMoney()) return Promise.resolve(() => { if (name === "spend") spendRows = []; if (name === "locks") lockRows = []; });
     if (name === "spend") return Promise.resolve(sb.from("spend").select("*")).then((r) => { const d = check(r) || []; return () => { spendRows = d; }; });
     return Promise.resolve(sb.from("locks").select("*")).then((r) => { const d = check(r) || []; return () => { lockRows = d; }; });
   }
   function loadAll() {
     const seq = ++loadSeq;
-    return Promise.all(["settings", "items", "spend", "locks"].map(fetchTable)).then((setters) => {
+    return Promise.all(["settings", "items", "spend", "locks", "comments", "events", "review_links"].map(fetchTable)).then((setters) => {
       if (disposed || seq !== loadSeq) return;
       setters.forEach((f) => f());
       loaded = true; rebuild(); setStatus(); renderAll();
@@ -324,7 +343,7 @@ export function startTracker(): () => void {
     clearInterval(pollTimer); pollTimer = null;
     if (!role) { pollTimer = setInterval(loadAll, 60000); return; } // the public can't use realtime on private tables
     channel = sb.channel("tracker-" + Math.random().toString(36).slice(2));
-    ["items", "spend", "locks", "settings"].forEach((t) => {
+    ["items", "spend", "locks", "settings", "comments", "events", "review_links"].forEach((t) => {
       if ((t === "spend" || t === "locks") && !seesMoney()) return;
       channel.on("postgres_changes", { event: "*", schema: "public", table: t }, () => scheduleReload(t));
     });
@@ -399,6 +418,90 @@ export function startTracker(): () => void {
       toast("Spend submitted for " + nameOf(v) + ". A super admin can now lock it."); reloadOne("spend");
     });
   }
+  // ---- People, links, reviews and alerts
+  const myEmail = () => String(user?.email || "").toLowerCase();
+  function personName(email: string) {
+    const local = String(email || "").split("@")[0];
+    if (!local) return "Someone";
+    return local.split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  }
+  function safeUrl(u: string) { return /^https?:\/\//i.test(String(u || "")) ? String(u) : ""; }
+  function linkEl(url: string, text: string) { return el("a", { href: safeUrl(url) || "#", target: "_blank", rel: "noopener noreferrer", class: "extlink", text }); }
+  function driveEmbed(url: string) {
+    if (!/^https:\/\/(drive|docs)\.google\.com\//i.test(url)) return "";
+    const m = /\/file\/d\/([A-Za-z0-9_-]+)/.exec(url) || /[?&]id=([A-Za-z0-9_-]+)/.exec(url);
+    return m ? "https://drive.google.com/file/d/" + m[1] + "/preview" : "";
+  }
+  const commentsOf = (id: string) => comments.filter((c) => c.item_id === id);
+  const openComments = (id: string) => commentsOf(id).filter((c) => !c.addressed_at);
+  function addComment(v: Item, body: string, at: string) {
+    if (!sb || !role) return;
+    if (!body.trim()) { toast("Write a comment first."); return; }
+    Promise.resolve(sb.from("comments").insert({ item_id: v.id, body: body.trim(), video_time: at.trim() }).select("id")).then((res) => {
+      if (res.error) { toast(friendly(res.error)); return; }
+      delete commentDraft[v.id]; toast("Comment added. Everyone on the team can see it."); reloadOne("comments");
+    });
+  }
+  function setAddressed(c: any, on: boolean) {
+    if (!sb || !(isEditor() || isAdmin())) return;
+    c.addressed_at = on ? new Date().toISOString() : null; c.addressed_by = on ? myEmail() : ""; renderReviews(); renderTodo();
+    Promise.resolve(sb.from("comments").update({ addressed_at: on ? new Date().toISOString() : null }).eq("id", c.id).select("id")).then((res) => {
+      if (res.error || !res.data || !res.data.length) toast(friendly(res.error)); reloadOne("comments");
+    });
+  }
+  // Alerts: what changed since you last looked, for your role only.
+  const ALERT_KINDS: Record<Role, string[]> = {
+    superadmin: ["review_ready", "release_ready", "comment_added", "spend_submitted"],
+    poster: ["release_ready", "approved"],
+    editor: ["item_added", "due_changed", "comment_added"],
+    sbm: ["review_ready"],
+  };
+  function alerts(): any[] {
+    if (!role) return [];
+    const kinds = ALERT_KINDS[role], me = myEmail();
+    return events.filter((e) => kinds.indexOf(e.kind) >= 0 && !seen[e.id] && String(e.actor_email || "").toLowerCase() !== me && videos.some((v) => v.id === e.item_id));
+  }
+  function alertText(e: any, v: Item) {
+    const d = e.data || {};
+    switch (e.kind) {
+      case "item_added": return "New " + (typeOf(v) === "asset" ? "asset" : typeOf(v)) + " added" + (d.edit_due ? ". Edit due " + fmt(d.edit_due) : "") + ".";
+      case "due_changed": return d.new ? "Edit due date moved" + (d.old ? " from " + fmtShort(d.old) : "") + " to " + fmt(d.new) + "." : "Edit due date removed.";
+      case "review_ready": return "Video ready for review. Watch it and leave your comments.";
+      case "release_ready": return "Release-ready video is in" + (d.post_date ? ". Posts " + fmt(d.post_date) : "") + ".";
+      case "approved": return "Approved. Ready to schedule.";
+      case "spend_submitted": return "Spend submitted: " + kes(num(d.total)) + ". Check it and lock it.";
+      case "comment_added": return personName(d.author) + " commented: “" + String(d.excerpt || "") + "”";
+    }
+    return e.kind;
+  }
+  function markSeen(ids: number[]) {
+    if (!sb || !ids.length) return;
+    ids.forEach((id) => { seen[id] = true; }); renderAlerts();
+    Promise.resolve(sb.from("event_seen").upsert(ids.map((id) => ({ event_id: id })), { onConflict: "user_id,event_id", ignoreDuplicates: true })).then((res) => {
+      if (res.error) console.warn("Couldn't save seen alerts:", res.error.message);
+    });
+  }
+  function openReview(v: Item) {
+    openReviews[v.id] = true; renderReviews();
+    const b = document.getElementById("rv-" + v.id); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function openAlert(e: any) {
+    const v = videos.find((x) => x.id === e.item_id); markSeen([e.id]); if (!v) return;
+    if (e.kind === "review_ready" || e.kind === "comment_added" || !isCrew()) openReview(v); else jump(v);
+  }
+  // Posts keep a free day between them. Intros share a day with their series' first reel.
+  function clashWith(series: string, type: string, day: string, exceptId?: string): Item[] {
+    if (!day) return [];
+    return videos.filter((x) => typeOf(x) !== "asset" && x.postDate && x.id !== exceptId && Math.abs(dayDiff(x.postDate, day)) < 2
+      && !(x.series === series && (typeOf(x) === "intro" || type === "intro")));
+  }
+  function freeDayFrom(series: string, type: string, day: string, exceptId?: string) {
+    let d = pd(day);
+    for (let i = 0; i < 120; i++) { const k = ymd(d); if (!isNoPost(k) && !clashWith(series, type, k, exceptId).length) return k; d = addDays(d, 1); }
+    return ymd(d);
+  }
+  function nearText(near: Item[]) { return near.map((x) => nameOf(x) + " (" + fmtShort(x.postDate) + ")").join(" and "); }
+
   // ---- Add a reel, intro or asset: a pop-up form, then a confirm step.
   function nextFreeDay(after: string) {
     const taken = videos.filter((x) => typeOf(x) !== "asset" && x.postDate).map((x) => x.postDate);
@@ -437,7 +540,7 @@ export function startTracker(): () => void {
       i.addEventListener("input", () => { f[key] = type2 === "number" ? +i.value : i.value; });
       return i;
     };
-    const drawForm = (err?: string) => {
+    const drawForm = (err?: string, near?: Item[]) => {
       box.textContent = "";
       const w = el("div", { class: "pad authbox panel dlg", role: "dialog", "aria-modal": "true", "aria-labelledby": "dlg-h" });
       const x = el("button", { class: "closex", type: "button", "aria-label": "Close", text: "×" }); x.addEventListener("click", closeDialog); w.appendChild(x);
@@ -455,6 +558,7 @@ export function startTracker(): () => void {
         form.appendChild(field("Edit due *", due, "Suggested: 2 days before that reel posts."));
       } else if (type === "reel") {
         const pdIn = inp("postDate", "date", { required: "required" });
+        pdIn.addEventListener("input", () => { f.closeOk = false; });
         form.appendChild(field("Post date *", pdIn, "Suggested: the next free day after " + s.short + "'s last reel. Later posts move along if needed."));
         form.appendChild(field("Boost days *", inp("boostDays", "number", { min: "0", max: "60", required: "required" }), "Boosted on " + s.boostOn + ". The boost starts the day after posting."));
         form.appendChild(field("Collab", inp("collab", "text", { placeholder: "Leave empty if to confirm" })));
@@ -467,6 +571,18 @@ export function startTracker(): () => void {
       if (type === "asset" || f.editDue !== undefined) form.appendChild(el("label", { class: "keep" }, [tc, "The edit-due date is tentative"]));
       form.appendChild(field("Notes", inp("notes", "text", { placeholder: "Optional" })));
       form.appendChild(el("div", { class: "authmsg err", role: "alert", text: err || "" }));
+      if (near && near.length) {
+        const alt = freeDayFrom(sid, type, f.postDate);
+        const use = el("button", { class: "btn prim", type: "button", text: "Use " + fmt(alt) + " instead" });
+        use.addEventListener("click", () => { f.postDate = alt; f.closeOk = false; drawForm(); });
+        const any = el("button", { class: "btn danger", type: "button", text: "Post on " + fmtShort(f.postDate) + " anyway" });
+        any.addEventListener("click", () => { f.closeOk = true; drawConfirm(); });
+        form.appendChild(el("div", { class: "prompt dayapart", role: "alert" }, [
+          el("b", { text: fmt(f.postDate) + " is right next to " + nearText(near) + "." }),
+          el("span", { text: "Posts normally keep a free day between them. Pick the next free day, or break the rule for this reel only." }),
+          el("div", { class: "row" }, [use, any]),
+        ]));
+      }
       const done = el("button", { class: "btn prim", type: "submit", text: "Done" });
       const cancel = el("button", { class: "btn", type: "button", text: "Cancel" }); cancel.addEventListener("click", closeDialog);
       form.appendChild(el("div", { class: "row" }, [done, cancel]));
@@ -477,6 +593,7 @@ export function startTracker(): () => void {
         if (type === "reel" && !f.postDate) return drawForm("Set a post date.");
         if (type === "reel" && isNoPost(f.postDate)) return drawForm("Nobody posts on " + fmt(f.postDate) + ". Pick another day.");
         if (type === "reel" && (!(+f.boostDays >= 0) || +f.boostDays > 60)) return drawForm("Boost days must be between 0 and 60.");
+        if (type === "reel" && !f.closeOk) { const near = clashWith(sid, type, f.postDate); if (near.length) return drawForm("", near); }
         drawConfirm();
       });
       w.appendChild(form); box.appendChild(w);
@@ -493,7 +610,8 @@ export function startTracker(): () => void {
         if (+f.boostDays > 0) lines.push("Boost: " + f.boostDays + " days from " + fmt(ymd(addDays(pd(f.postDate), 1))) + " on " + s.boostOn);
         lines.push("Collab: " + (String(f.collab).trim() || "to confirm"));
         const clash = videos.some((x) => typeOf(x) !== "asset" && x.postDate && Math.abs(dayDiff(x.postDate, f.postDate)) < 2 && x.postDate >= f.postDate);
-        if (clash) lines.push("Later posts will move along to keep a free day between posts.");
+        if (f.closeOk) lines.push("Posts right next to another post on purpose. The free-day rule is broken for this reel only.");
+        else if (clash) lines.push("Later posts will move along to keep a free day between posts.");
       }
       if (type === "intro") lines.push(f.postDate ? "Posts " + fmt(f.postDate) + ", with " + s.short + "'s first reel" : "Posts with the first reel");
       if (type === "asset") lines.push("Due " + fmt(f.editDue) + (f.neededFor ? ", before the " + f.neededFor + " " + s.short + " reel" : ""));
@@ -520,6 +638,7 @@ export function startTracker(): () => void {
       postedOn: type === "reel" ? s.postOn : type === "intro" ? ["Ajuma's page"] : [], boostedOn: type === "reel" ? s.boostOn : "",
       collab: type === "reel" ? (f.collab !== undefined ? String(f.collab).trim() : s.collab) : "", stage: "Editing", waiting: "Editor", approvals: {},
       boostStart: "", boostDays: type === "reel" ? (f.boostDays !== undefined ? +f.boostDays : s.days) : 0, notes: String(f.notes || ""),
+      closeOk: type === "reel" && !!f.closeOk,
     };
     Promise.resolve(sb.from("items").insert(itemToRow(d))).then((res) => {
       if (res.error) { toast(friendly(res.error)); reloadOne("items"); return; }
@@ -569,7 +688,7 @@ export function startTracker(): () => void {
     if (r) { r.scrollIntoView({ behavior: "smooth", block: "start" }); const f = r.querySelector(".ibody select:not(:disabled),.ibody input:not(:disabled)") as HTMLElement | null; if (f) f.focus({ preventScroll: true }); }
   }
   // ---- "Needs you": what this person should do next, soonest first.
-  type Todo = { v: Item; date: string; why: string; hot?: boolean; lock?: boolean };
+  type Todo = { v: Item; date: string; why: string; hot?: boolean; lock?: boolean; review?: boolean };
   function todos(): Todo[] {
     const tk = ymd(today()), soon = ymd(addDays(today(), 2)), out: Todo[] = [];
     videos.forEach((v) => {
@@ -587,6 +706,10 @@ export function startTracker(): () => void {
         if (st === "awaiting") out.push({ v, date: boostEnd(v), why: "Boost ended " + fmtShort(boostEnd(v)) + ". Enter what was spent, then press Done.", hot: true });
         if (t !== "asset" && v.postDate && v.postDate >= tk && v.postDate <= soon && r >= 3 && r < 5) out.push({ v, date: v.postDate, why: (v.postDate === tk ? "Posts today" : "Posts " + fmt(v.postDate)) + " on " + postOnText(v) + "." + (r === 3 ? " Approved: schedule it." : ""), hot: v.postDate === tk });
         if (st === "planned" && effStart(v) <= soon) out.push({ v, date: effStart(v), why: "Boost starts " + fmt(effStart(v)) + " on " + boostOnText(v) + " for " + v.boostDays + " days." });
+      }
+      if ((isEditor() || isAdmin()) && openComments(v.id).length) {
+        const oc = openComments(v.id).length;
+        out.push({ v, date: v.postDate || due, why: oc + (oc === 1 ? " review comment" : " review comments") + " to deal with. Mark each one addressed when it's done.", hot: isEditor(), review: true });
       }
       if (isEditor()) {
         if (v.stage === "Changes needed") out.push({ v, date: due || v.postDate, why: "Changes requested. " + (v.notes ? "Note: " + v.notes : "Check the notes."), hot: true });
@@ -606,9 +729,16 @@ export function startTracker(): () => void {
       if (typeOf(v) === "asset") t.appendChild(el("span", { class: "tag tent", text: "Asset" }));
       const acts = el("span", { class: "todoacts" });
       if (x.lock && isAdmin()) { const lk = el("button", { class: "btn prim", type: "button", text: "Lock" }); lk.addEventListener("click", () => lockBoost(v)); acts.appendChild(lk); }
-      const op = el("button", { class: "btn", type: "button", text: "Open" }); op.addEventListener("click", () => jump(v)); acts.appendChild(op);
+      const op = el("button", { class: "btn", type: "button", text: x.review ? "Review" : "Open" }); op.addEventListener("click", () => (x.review ? openReview(v) : jump(v))); acts.appendChild(op);
       box.appendChild(el("div", { class: "nrow todo" + (x.hot ? " hot" : "") }, [el("span", { class: "d", text: x.date ? fmtShort(x.date) : "–" }), t, acts, el("span", { class: "w", text: x.why })]));
     });
+  }
+  // "Open" on a list row: takes you to that item's card (or, for SBM, its review if it has one).
+  function goBtn(v: Item) {
+    if (!isCrew() && !(v.reviewLink || commentsOf(v.id).length)) return null;
+    const b = el("button", { class: "btn small", type: "button", text: isCrew() ? "Open" : "Review", "aria-label": (isCrew() ? "Open " : "Review ") + nameOf(v) });
+    b.addEventListener("click", () => (isCrew() ? jump(v) : openReview(v)));
+    return b;
   }
   function renderDue() {
     const box = $("duelist"); box.textContent = "";
@@ -620,7 +750,7 @@ export function startTracker(): () => void {
       if (typeOf(v) === "asset") t.appendChild(el("span", { class: "tag tent", text: "Asset" }));
       if (v.dateTBC) t.appendChild(el("span", { class: "tag tent", text: "Tentative" }));
       const w = rank(v.stage) === 1 && m.length ? "Waiting on " + m.join(" and ") : (v.waiting && v.waiting !== "Nobody" ? "Waiting on " + v.waiting : "Nobody blocking");
-      box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(effDue(v)) }), t, el("span", { class: ds.c, text: ds.t }), el("span", { class: "w", text: w })]));
+      box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(effDue(v)) }), t, el("span", { class: "todoacts" }, [el("span", { class: ds.c, text: ds.t }), goBtn(v)]), el("span", { class: "w", text: w })]));
     });
   }
   function renderNext() {
@@ -634,7 +764,7 @@ export function startTracker(): () => void {
       const m = missing(v);
       const w = !isApproved(v) && m.length ? "Needs " + m.join(" and ") + " to approve" : (v.waiting && v.waiting !== "Nobody" ? "Waiting on " + v.waiting : "Nobody blocking");
       const t = el("span", { class: "t" }, [sdot(v.series), el("span", { text: nameOf(v) })]);
-      box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(v.postDate) }), t, pill(v.stage || "Editing"), el("span", { class: "w", text: w })]));
+      box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(v.postDate) }), t, el("span", { class: "todoacts" }, [pill(v.stage || "Editing"), goBtn(v)]), el("span", { class: "w", text: w })]));
     });
   }
 
@@ -724,6 +854,7 @@ export function startTracker(): () => void {
         if (isCrew()) {
           const foot = el("div", { class: "foot" });
           if (dueD[key]) foot.appendChild(el("span", { class: "due" + (key < todayKey ? " hot" : ""), text: "✎ " + dueD[key] + (dueD[key] === 1 ? " edit due" : " edits due") }));
+          if ((byD[key] || []).some((x) => x.closeOk)) foot.appendChild(el("span", { class: "closeok", title: "A super admin let this post sit next to another one", text: "⇆ back to back" }));
           const live = liveOn(date, null);
           if (live > 0) foot.appendChild(el("span", { class: "live" + (live > S.maxLive ? " hot" : ""), text: live + (live === 1 ? " boost live" : " boosts live") }));
           if (foot.childNodes.length) cell.appendChild(foot);
@@ -793,6 +924,7 @@ export function startTracker(): () => void {
     const boosted = videos.filter(isBoosted);
     if (boosted.length) {
       w.appendChild(el("h3", { class: "sec-h3", text: "Spend per reel" }));
+      w.appendChild(el("p", { class: "sub", text: "One fold per series. Click a series to see every reel in it." }));
       const groups = el("div", { class: "spgroups" });
       SERIES.forEach((s) => {
         const rs = boosted.filter((v) => v.series === s.id).sort((a, b) => effStart(a).localeCompare(effStart(b)));
@@ -800,12 +932,23 @@ export function startTracker(): () => void {
         const c = seriesCalc(s.id);
         let sIG = 0, sTT = 0;
         rs.forEach((v) => { sIG += num(v.spentIG); sTT += num(v.spentTT); });
-        const g = el("div", { class: "spgroup" }); g.style.setProperty("--s", "var(--se-" + s.id + ")");
-        g.appendChild(el("div", { class: "sphead" }, [
+        const open = !!openBudget[s.id];
+        const g = el("div", { class: "spgroup" + (open ? " open" : "") }); g.style.setProperty("--s", "var(--se-" + s.id + ")");
+        const nAw = rs.filter((v) => boostState(v) === "awaiting").length, nSub = rs.filter((v) => boostState(v) === "submitted").length, nRun = rs.filter((v) => boostState(v) === "running").length;
+        const flags = el("span", { class: "spflags" });
+        if (nRun) flags.appendChild(el("span", { class: "tag run", text: nRun + " running" }));
+        if (nAw) flags.appendChild(el("span", { class: "tag hotg", text: nAw + " waiting for spend" }));
+        if (nSub) flags.appendChild(el("span", { class: "tag ready", text: nSub + " ready to lock" }));
+        const hd = el("button", { class: "sphead", type: "button", "aria-expanded": open ? "true" : "false" }, [
+          el("span", { class: "chev", "aria-hidden": "true", text: "›" }),
           el("h4", null, [sdot(s.id), " " + s.name]),
-          el("span", { class: "t-muted", text: kes(sIG + sTT) + " spent of " + kes(c.B) + " · boosted on " + s.boostOn }),
-        ]));
+          el("span", { class: "t-muted", text: rs.length + (rs.length === 1 ? " reel" : " reels") + " · " + kes(sIG + sTT) + " spent of " + kes(c.B) + " · boosted on " + s.boostOn }),
+          flags,
+        ]);
+        hd.addEventListener("click", () => { openBudget[s.id] = !open; renderBudget(); });
+        g.appendChild(hd);
         const sc2 = el("div", { class: "bscroll" }), tb2 = el("table", { class: "btable sptable" });
+        sc2.hidden = !open;
         const hr2 = el("tr"); ["Reel", "Boost dates", "State", "Plan", "Instagram", "TikTok", "Total", "Against plan"].forEach((h, i) => hr2.appendChild(el("th", { class: i >= 3 && i <= 6 ? "num" : "", text: h })));
         tb2.appendChild(el("thead", null, [hr2]));
         const b2 = el("tbody");
@@ -874,7 +1017,7 @@ export function startTracker(): () => void {
     }
     renderAll(true);
   }
-  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; renderAll(true); }
+  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; delete closePrompt[id]; renderAll(true); }
   const viewOf = (v: Item): Item => (held[v.id] ? ({ ...v, ...held[v.id] } as Item) : v);
   const onLeave = (e: BeforeUnloadEvent) => { if (Object.keys(held).length) { e.preventDefault(); e.returnValue = ""; } };
 
@@ -895,9 +1038,23 @@ export function startTracker(): () => void {
   function setPost(v: Item, val: string) {
     if (val && isNoPost(val)) { toast("Nobody posts on " + fmt(val) + ". No-post days: " + noPostText() + "."); renderAll(true); return; }
     if (val && pauseApplies(v, val)) { pausePrompt[v.id] = val; renderAll(true); return; }
+    checkApart(v, val);
+  }
+  function checkApart(v: Item, val: string) {
+    delete pausePrompt[v.id];
+    if (val && clashWith(v.series, typeOf(v), val, v.id).length) { closePrompt[v.id] = val; renderAll(true); return; }
     applyPost(v, val);
   }
-  function applyPost(v: Item, val: string) { const o: Record<string, unknown> = { postDate: val }; if (v.boostStart && val && v.boostStart <= val) o.boostStart = ""; delete pausePrompt[v.id]; hold(v, o); renderAll(true); }
+  function applyPost(v: Item, val: string, anyway?: boolean) {
+    const o: Record<string, unknown> = { postDate: val }; if (v.boostStart && val && v.boostStart <= val) o.boostStart = "";
+    if (anyway) o.closeOk = true; else if (isAdmin() && v.closeOk) o.closeOk = false;
+    delete pausePrompt[v.id]; delete closePrompt[v.id]; hold(v, o); renderAll(true);
+  }
+  function setLink(v: Item, key: "reviewLink" | "releaseLink", val: string) {
+    val = val.trim();
+    if (val && !safeUrl(val)) { toast("Paste the full link, starting with https://"); renderAll(true); return; }
+    const o: Record<string, unknown> = {}; o[key] = val; hold(v, o);
+  }
   function setStage(v: Item, s: string, selEl: any) {
     const why = stageBlock(v, s);
     if (why) { toast(why); selEl.value = v.stage || "Editing"; return; }
@@ -977,12 +1134,46 @@ export function startTracker(): () => void {
     });
     g.appendChild(el("div", { class: "fld wide" }, [(isReel(v) ? "Approvals" : "Internal approval") + (isAdmin() ? "" : " (ticked by a super admin)"), ticks]));
     g.appendChild(el("div", { class: "wide" }, [lab("Notes", inputOf(v, "notes", "text", { label: "Notes", disabled: !canField("notes", v) }))]));
+    if (t !== "asset") {
+      const canL = isAdmin() || isEditor(), oc = openComments(v.id).length, all = commentsOf(v.id).length;
+      const vid = el("div", { class: "wide videolinks" });
+      if (canL) {
+        const rl = inputOf(v, "reviewLink", "url", { label: "Review link", onchange: (val) => setLink(v, "reviewLink", val) }); rl.placeholder = "Paste the Google Drive link for review";
+        const rx = el("span", { class: "hint t-muted" }, [v.reviewLink ? "SBM gets an alert when this changes." : "Adding it alerts SBM that the video is ready to review."]);
+        vid.appendChild(lab("Review link (Google Drive)", rl, rx));
+        const rr = inputOf(v, "releaseLink", "url", { label: "Release-ready link", onchange: (val) => setLink(v, "releaseLink", val) }); rr.placeholder = "Paste the final video link once it's approved";
+        vid.appendChild(lab("Release-ready link", rr, el("span", { class: "hint t-muted", text: "Adding it alerts the poster that the final video is ready." })));
+      } else if (isPoster()) {
+        vid.appendChild(el("div", { class: "fld" }, ["Release-ready video", v.releaseLink ? linkEl(v.releaseLink, "Open the final video ↗") : el("span", { class: "val t-muted", text: "Not in yet. You'll get an alert when the editor adds it." })]));
+      }
+      if (v.reviewLink || all) {
+        const ob = el("button", { class: "btn", type: "button", text: "Open review" + (all ? " · " + oc + " open " + (oc === 1 ? "comment" : "comments") : "") });
+        ob.addEventListener("click", () => openReview(v)); vid.appendChild(ob);
+      }
+      if (vid.childNodes.length) g.appendChild(vid);
+    }
     h.appendChild(g);
     if (pausePrompt[v.id]) {
       const val = pausePrompt[v.id];
-      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => applyPost(v, val));
+      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => checkApart(v, val));
       const n = el("button", { class: "btn", type: "button", text: "No" }); n.addEventListener("click", () => { delete pausePrompt[v.id]; renderAll(true); });
       h.appendChild(el("div", { class: "prompt" }, [fmt(val) + " is in the pause (" + pauseText() + "). Post then anyway?", y, n]));
+    }
+    if (closePrompt[v.id]) {
+      const val = closePrompt[v.id], near = clashWith(v.series, t, val, v.id), alt = freeDayFrom(v.series, t, val, v.id);
+      const use = el("button", { class: "btn prim", type: "button", text: "Use " + fmtShort(alt) + " instead" }); use.addEventListener("click", () => applyPost(v, alt));
+      const kids: Kid[] = [el("b", { text: fmt(val) + " is right next to " + nearText(near) + "." }), use];
+      if (isAdmin()) {
+        const any = el("button", { class: "btn danger", type: "button", text: "Post on " + fmtShort(val) + " anyway" }); any.addEventListener("click", () => applyPost(v, val, true));
+        kids.push(any);
+      } else {
+        const keep = el("button", { class: "btn", type: "button", text: "Keep " + fmtShort(val) + ", let the schedule adjust" }); keep.addEventListener("click", () => applyPost(v, val));
+        kids.push(keep);
+      }
+      const no = el("button", { class: "btn", type: "button", text: "Cancel" }); no.addEventListener("click", () => { delete closePrompt[v.id]; renderAll(true); });
+      kids.push(no);
+      kids.push(el("span", { class: "hint t-muted", text: isAdmin() ? "Posts normally keep a free day between them. “Anyway” breaks the rule for this post only." : "Posts keep a free day between them. Only a super admin can break that rule, so the schedule will space them out." }));
+      h.appendChild(el("div", { class: "prompt dayapart", role: "alert" }, kids));
     }
     return h;
   }
@@ -1087,6 +1278,8 @@ export function startTracker(): () => void {
     if (t === "asset") { const ds0 = dueStatus(v); if (ds0) head.appendChild(el("span", { class: "hint " + ds0.c, text: ds0.t })); }
     if (t === "reel") { const tg0 = stateTag(v, st); if (tg0) { tg0.style.setProperty("--s", "var(--se-" + v.series + ")"); head.appendChild(tg0); } }
     if (v.dateTBC) head.appendChild(el("span", { class: "tag tent", text: "Tentative" }));
+    if (v.closeOk) head.appendChild(el("span", { class: "tag tent", title: "A super admin let this post sit next to another one", text: "Close to another post" }));
+    { const oc = openComments(v.id).length; if (oc) head.appendChild(el("span", { class: "tag cmt", text: oc + (oc === 1 ? " comment" : " comments") })); }
     if (w0) head.appendChild(el("span", { class: "warnicon", title: w0, text: "⚠" }));
     if (v.changedAt) head.appendChild(el("span", { class: "chg", text: "Changed " + fmtStamp(v.changedAt) }));
     const toggle = () => { if (held[v.id] && openCards[v.id]) { toast("Press Done or Cancel first."); return; } openCards[v.id] = !box.classList.contains("open"); box.classList.toggle("open", openCards[v.id]); head.setAttribute("aria-expanded", openCards[v.id] ? "true" : "false"); };
@@ -1179,6 +1372,139 @@ export function startTracker(): () => void {
   }
 
   // ---------------------------------------------------------------------------
+  // Alerts and video review
+  // ---------------------------------------------------------------------------
+  function renderAlerts() {
+    const sec = $("alerts"), box = $("alertlist"); if (!sec) return;
+    box.textContent = "";
+    const list = alerts();
+    sec.hidden = !role || !list.length;
+    if (!list.length) return;
+    $("alerts-sub").textContent = list.length + (list.length === 1 ? " new update" : " new updates") + " since you last looked. Open one, or mark them seen.";
+    const all = $("alerts-all"); all.onclick = () => markSeen(list.map((e) => e.id));
+    list.slice(0, 40).forEach((e) => {
+      const v = videos.find((x) => x.id === e.item_id)!;
+      const t = el("span", { class: "t" }, [sdot(v.series), el("span", { text: nameOf(v) })]);
+      if (typeOf(v) === "asset") t.appendChild(el("span", { class: "tag tent", text: "Asset" }));
+      const acts = el("span", { class: "todoacts" });
+      const review = e.kind === "review_ready" || e.kind === "comment_added" || !isCrew();
+      const op = el("button", { class: "btn" + (e.kind === "review_ready" ? " prim" : ""), type: "button", text: review ? "Review" : "Open" }); op.addEventListener("click", () => openAlert(e));
+      const ok = el("button", { class: "btn", type: "button", text: "Seen", "aria-label": "Mark this alert as seen" }); ok.addEventListener("click", () => markSeen([e.id]));
+      acts.appendChild(op); acts.appendChild(ok);
+      const by = e.actor_email ? " · " + personName(e.actor_email) : "";
+      box.appendChild(el("div", { class: "nrow todo alert" + (e.kind === "review_ready" || e.kind === "spend_submitted" ? " hot" : "") }, [
+        el("span", { class: "d", text: fmtShort(ymd(new Date(e.created_at))) }), t, acts,
+        el("span", { class: "w" }, [alertText(e, v), el("span", { class: "t-muted", text: by + " · " + fmtStamp(e.created_at) })]),
+      ]));
+    });
+  }
+  function reviewable() {
+    return videos.filter((v) => typeOf(v) !== "asset" && (v.reviewLink || commentsOf(v.id).length))
+      .sort((a, b) => (rank(a.stage) >= 5 ? 1 : 0) - (rank(b.stage) >= 5 ? 1 : 0) || byDate(a, b));
+  }
+  function renderReviews() {
+    const sec = $("reviews"), box = $("reviewlist"); if (!sec) return;
+    if (!role) { sec.hidden = true; box.textContent = ""; for (const k in rvBlocks) delete rvBlocks[k]; return; }
+    const list = reviewable();
+    sec.hidden = !list.length && role !== "sbm";
+    $("reviews-sub").textContent = role === "sbm" ? "Videos from the editor. Watch each one and leave your comments. Everyone on the team sees them."
+      : isEditor() ? "Your review links and what people said. Mark a comment addressed once you've dealt with it and it goes away."
+      : "Review links from the editor and everyone's comments. The editor or a super admin marks comments addressed.";
+    const empty = $("reviewempty"); empty.hidden = !!list.length;
+    const want = list.map((v) => v.id);
+    Array.from(box.children).forEach((ch: any) => { if (want.indexOf(ch.dataset.id) < 0) { box.removeChild(ch); delete rvBlocks[ch.dataset.id]; } });
+    list.forEach((v, i) => {
+      let b = rvBlocks[v.id];
+      if (!b) {
+        const bx = el("div", { class: "rv item", id: "rv-" + v.id }); bx.dataset.id = v.id;
+        b = rvBlocks[v.id] = { box: bx, head: el("div"), frame: el("div", { class: "rvframe" }), rest: el("div", { class: "rvrest" }), url: "" };
+        bx.appendChild(b.head); bx.appendChild(b.frame); bx.appendChild(b.rest);
+      }
+      fillReview(b, v);
+      if (box.children[i] !== b.box) box.insertBefore(b.box, box.children[i] || null);
+    });
+  }
+  function fillReview(b: { box: any; head: any; frame: any; rest: any; url: string }, v: Item) {
+    const open = !!openReviews[v.id], oc = openComments(v.id), all = commentsOf(v.id), done = all.filter((c) => c.addressed_at);
+    const versions = reviewLinks.filter((r) => r.item_id === v.id);
+    b.box.classList.toggle("open", open);
+    const head = el("button", { class: "ihead isum rvhead", type: "button", "aria-expanded": open ? "true" : "false" }, [
+      el("span", { class: "chev", "aria-hidden": "true", text: "›" }),
+      el("span", { class: "nm", text: nameOf(v) }),
+      pill(v.stage || "Editing"),
+      el("span", { class: "when", text: v.postDate ? "Posts " + fmt(v.postDate) : "No post date" }),
+    ]);
+    if (versions.length > 1) head.appendChild(el("span", { class: "tag tent", text: "Version " + versions.length }));
+    head.appendChild(el("span", { class: "tag cmt" + (oc.length ? "" : " none"), text: oc.length ? oc.length + (oc.length === 1 ? " open comment" : " open comments") : "No open comments" }));
+    head.addEventListener("click", () => { openReviews[v.id] = !open; renderReviews(); });
+    b.head.replaceWith(head); b.head = head;
+    // The video player is kept between updates so it doesn't restart.
+    const embed = open && v.reviewLink ? driveEmbed(v.reviewLink) : "";
+    if (embed !== b.url) {
+      b.frame.textContent = ""; b.url = embed;
+      if (embed) b.frame.appendChild(el("iframe", { src: embed, title: "Review video for " + nameOf(v), allow: "autoplay; fullscreen", allowfullscreen: "true", loading: "lazy" }));
+    }
+    b.frame.hidden = !embed;
+    const r = b.rest; r.textContent = ""; r.hidden = !open;
+    if (!open) return;
+    const links = el("div", { class: "rvlinks" });
+    if (v.reviewLink) {
+      links.appendChild(linkEl(v.reviewLink, "Open in Google Drive ↗"));
+      if (!embed) links.appendChild(el("span", { class: "hint t-muted", text: "This link can't play here. Open it in Google Drive." }));
+    } else links.appendChild(el("span", { class: "t-muted", text: "No review link yet." }));
+    if (versions.length > 1) {
+      const vl = el("span", { class: "hint t-muted" }, ["Earlier versions: "]);
+      versions.slice(0, -1).forEach((x, i) => { if (i) vl.appendChild(document.createTextNode(", ")); vl.appendChild(linkEl(x.url, "v" + (i + 1) + " (" + fmtShort(ymd(new Date(x.added_at))) + ")")); });
+      links.appendChild(vl);
+    }
+    if (isCrew() && isReel(v)) {
+      const m = missing(v);
+      links.appendChild(el("span", { class: "hint " + (m.length && !isApproved(v) ? "t-amber" : "t-green"), text: isApproved(v) ? "Approved" : m.length ? "Waiting on " + m.join(" and ") + " to approve" : "" }));
+      if (isAdmin() && !isApproved(v)) { const ap = el("button", { class: "btn", type: "button", text: "Tick approvals in the card" }); ap.addEventListener("click", () => jump(v)); links.appendChild(ap); }
+    }
+    if (isPoster() && v.releaseLink) links.appendChild(linkEl(v.releaseLink, "Release-ready video ↗"));
+    r.appendChild(links);
+    // Comments
+    const canAddress = isEditor() || isAdmin();
+    const cl = el("div", { class: "cmts" });
+    const cmt = (c: any) => {
+      const meta = el("div", { class: "cmeta" }, [el("b", { text: personName(c.author_email) }), el("span", { class: "t-muted", text: (ROLE_NAME[c.author_role as Role] || "") + " · " + fmtStamp(c.created_at) })]);
+      if (c.video_time) meta.appendChild(el("span", { class: "tag tent", text: "at " + c.video_time }));
+      if (c.link_url && v.reviewLink && c.link_url !== v.reviewLink) meta.appendChild(el("span", { class: "tag tent", text: "On an earlier version" }));
+      const row = el("div", { class: "cmt" + (c.addressed_at ? " done" : "") }, [meta, el("p", { class: "cbody", text: c.body })]);
+      if (c.addressed_at) row.appendChild(el("span", { class: "hint t-green", text: "✓ Addressed by " + personName(c.addressed_by) + " · " + fmtStamp(c.addressed_at) }));
+      if (canAddress) {
+        const bt = el("button", { class: "btn" + (c.addressed_at ? "" : " prim"), type: "button", text: c.addressed_at ? "Reopen" : "Mark addressed" });
+        bt.addEventListener("click", () => setAddressed(c, !c.addressed_at)); row.appendChild(bt);
+      }
+      return row;
+    };
+    if (!oc.length) cl.appendChild(el("div", { class: "empty", text: all.length ? "Every comment has been addressed. ✓" : "No comments yet." }));
+    oc.forEach((c) => cl.appendChild(cmt(c)));
+    if (done.length) {
+      const sh = el("button", { class: "btn linkish", type: "button", text: showAddressed[v.id] ? "Hide addressed comments" : "Show " + done.length + " addressed " + (done.length === 1 ? "comment" : "comments") });
+      sh.addEventListener("click", () => { showAddressed[v.id] = !showAddressed[v.id]; renderReviews(); });
+      cl.appendChild(sh);
+      if (showAddressed[v.id]) done.forEach((c) => cl.appendChild(cmt(c)));
+    }
+    r.appendChild(el("h4", { class: "rvh", text: "Comments" }));
+    r.appendChild(cl);
+    // New comment
+    const dr = commentDraft[v.id] || (commentDraft[v.id] = { body: "", time: "" });
+    const ta = el("textarea", { rows: "3", maxlength: "4000", placeholder: "What should change? e.g. “The logo at the end is too small.”", "aria-label": "Your comment on " + nameOf(v) });
+    ta.value = dr.body; ta.addEventListener("input", () => { dr.body = ta.value; });
+    const tm = el("input", { type: "text", maxlength: "20", placeholder: "0:42", "aria-label": "Time in the video (optional)" });
+    tm.value = dr.time; tm.addEventListener("input", () => { dr.time = tm.value; });
+    const post = el("button", { class: "btn prim", type: "submit", text: "Post comment" });
+    const form = el("form", { class: "cform" }, [
+      el("label", { class: "fld wide" }, ["Add a comment (shows your name)", ta]),
+      el("div", { class: "row" }, [el("label", { class: "fld" }, ["Time in the video (optional)", tm]), post]),
+    ]);
+    form.addEventListener("submit", (e: Event) => { e.preventDefault(); post.disabled = true; addComment(v, ta.value, tm.value); setTimeout(() => { post.disabled = false; }, 1500); });
+    r.appendChild(form);
+  }
+
+  // ---------------------------------------------------------------------------
   // Layout per role
   // ---------------------------------------------------------------------------
   function layout() {
@@ -1196,13 +1522,14 @@ export function startTracker(): () => void {
   }
   function typing() {
     const a = document.activeElement as HTMLElement | null;
-    return !!a && (a.tagName === "INPUT" || a.tagName === "SELECT") && ($("series").contains(a) || $("budget").contains(a));
+    return !!a && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA") && ($("series").contains(a) || $("budget").contains(a) || $("reviews").contains(a));
   }
   function renderAll(force?: boolean) {
     if (disposed) return;
     if (!force && typing()) { pending = true; return; }
     pending = false; cache = {};
-    if (role) { renderTiles(); renderNext(); }
+    if (role) { renderTiles(); renderNext(); renderAlerts(); }
+    renderReviews();
     if (isCrew()) { renderDue(); renderTodo(); }
     renderCalendar();
     if (seesMoney()) renderBudget();

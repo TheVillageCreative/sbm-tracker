@@ -24,10 +24,26 @@ export default function Page() {
         <div id="login" className="modal" hidden />
         <section id="team" className="panel" hidden aria-labelledby="team-h" />
 
+        <section id="alerts" className="panel list" aria-labelledby="alerts-h" hidden>
+          <div className="alerthead">
+            <h2 id="alerts-h" className="sec-h">New for you</h2>
+            <button id="alerts-all" className="btn" type="button">Mark all as seen</button>
+          </div>
+          <p className="sub" id="alerts-sub" />
+          <div id="alertlist" />
+        </section>
+
         <section id="todo" className="panel list" aria-labelledby="todo-h" hidden>
           <h2 id="todo-h" className="sec-h">Needs you</h2>
           <p className="sub" id="todo-sub" />
           <div id="todolist" />
+        </section>
+
+        <section id="reviews" className="panel" aria-labelledby="reviews-h" hidden>
+          <h2 id="reviews-h" className="sec-h">Videos to review</h2>
+          <p className="sub" id="reviews-sub" />
+          <div id="reviewempty" className="empty" hidden>No videos to review yet. You&apos;ll get an alert here when the editor sends one.</div>
+          <div id="reviewlist" />
         </section>
 
         <section id="tiles" aria-label="Summary" hidden />
