@@ -36,7 +36,7 @@ function askHidden(q: string): Promise<string> {
   return new Promise((res) => {
     const stdin = process.stdin;
     process.stdout.write(q);
-    if (!stdin.isTTY) { let buf = ""; stdin.on("data", (d) => (buf += d)); stdin.on("end", () => res(buf.trim())); return; }
+    if (!stdin.isTTY) { process.stdout.write("(skipped: not an interactive terminal)\n"); res(""); return; }
     stdin.setRawMode(true); stdin.resume(); stdin.setEncoding("utf8");
     let s = "";
     const on = (ch: string) => {
