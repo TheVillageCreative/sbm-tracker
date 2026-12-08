@@ -323,7 +323,25 @@ export function startTracker(): () => void {
     const r = itemRows.find((x) => x.id === id); if (r) Object.assign(r, row);
     rebuild(); renderAll();
     Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res) => {
-      if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); }
+      if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); return; }
+      if ("postDate" in obj && obj.postDate) reflow(id, String(obj.postDate));
+    });
+  }
+  // Keep one free day between posts: later posts move along (done in the database).
+  function reflow(pinId: string, chosen?: string) {
+    if (!sb) return;
+    Promise.resolve(sb.rpc("reflow_schedule", { p_pin: pinId })).then((res) => {
+      if (res.error) { toast(friendly(res.error)); return; }
+      const others = num(res.data);
+      return fetchTable("items").then((set) => {
+        if (disposed) return;
+        set(); rebuild(); renderAll();
+        const v = videos.find((x) => x.id === pinId);
+        const msgs: string[] = [];
+        if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " moved to " + fmtShort(v.postDate) + " to keep a free day after the post before it.");
+        if (others > 0) msgs.push(others + (others === 1 ? " later post moved" : " later posts moved") + " to keep a free day between posts.");
+        if (msgs.length) toast(msgs.join(" "));
+      });
     });
   }
   function saveSettings(mut: (s: Settings) => void) {
@@ -376,7 +394,7 @@ export function startTracker(): () => void {
     const s = seriesOf(sid); if (!sb || !s || !isAdmin()) { toast("Only a super admin can add items."); return; }
     const mine = videos.filter((v) => v.series === sid && isReel(v)).sort((a, b) => (a.postDate || "").localeCompare(b.postDate || ""));
     const last = mine.length ? mine[mine.length - 1].postDate : ymd(today());
-    const date = type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : type === "asset" ? "" : ymd(addDays(pd(last), 1));
+    const date = type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : type === "asset" ? "" : ymd(addDays(pd(last), 2));
     const id = sid + "-" + Date.now().toString(36);
     const d = {
       id, series: sid, type, title: type === "asset" ? "New asset" : "", postDate: date, editDue: "", dateTBC: false,
@@ -384,7 +402,10 @@ export function startTracker(): () => void {
       collab: type === "reel" ? s.collab : "", stage: "Editing", waiting: "Editor", approvals: {},
       boostStart: "", boostDays: type === "reel" ? s.days : 0, notes: "",
     };
-    Promise.resolve(sb.from("items").insert(itemToRow(d))).then((res) => { if (res.error) toast(friendly(res.error)); reloadOne("items"); });
+    Promise.resolve(sb.from("items").insert(itemToRow(d))).then((res) => {
+      if (res.error) { toast(friendly(res.error)); reloadOne("items"); return; }
+      if (date) reflow(id); else reloadOne("items");
+    });
   }
   function removeItem(id: string) {
     if (!sb) return;
@@ -467,6 +488,7 @@ export function startTracker(): () => void {
     const bars = "Boosts run as bars from start to end: outlined while planned, solid while running, faded once ended.";
     if (!role) return "Each reel and intro sits on the day it posts, with a dot for its series. Intros have a dashed outline. " + bars + " Striped days are the holiday pause.";
     let t = "Each reel and intro sits on the day it posts, coloured by its stage, with a dot for its series. Intros have a dashed outline." + (isCrew() ? " Click one to jump to it." : "") + " " + bars;
+    if (isCrew()) t += " Posts keep one free day between them: moving or adding one pushes the later ones along, and each intro posts with its series' first reel.";
     if (isCrew()) t += " At the bottom of a day, ✎ counts edits due that day (red once overdue), and the boost line shows how many boosts are running (orange above the limit).";
     return t + " Striped days are the pause.";
   }
@@ -678,8 +700,10 @@ export function startTracker(): () => void {
     if (t === "asset") g.appendChild(el("div", { class: "wide" }, [lab("Asset name", inputOf(v, "title", "text", { label: "Asset name", disabled: !canField("title", v) }))]));
     if (t !== "asset") {
       const frozen = !boostOpen(v);
-      const pi = inputOf(v, "postDate", "date", { label: "Post date", disabled: !canField("postDate", v) || frozen, onchange: (val) => setPost(v, val) });
-      g.appendChild(lab("Post date", pi, frozen ? el("span", { class: "hint t-muted", text: "Fixed once the boost starts" }) : null));
+      const follows = t === "intro" && videos.some((x) => x.series === v.series && isReel(x) && x.postDate);
+      const pi = inputOf(v, "postDate", "date", { label: "Post date", disabled: !canField("postDate", v) || frozen || follows, onchange: (val) => setPost(v, val) });
+      const ph = frozen ? "Fixed once the boost starts" : follows ? "Posts with " + (seriesOf(v.series)?.short || "") + " 1" : "";
+      g.appendChild(lab("Post date", pi, ph ? el("span", { class: "hint t-muted", text: ph }) : null));
     }
     const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => save(v.id, { editDue: val, dateTBC: false }) });
     if (!v.editDue && effDue(v)) dueIn.value = effDue(v);

@@ -129,9 +129,12 @@ language sql stable security definer set search_path = public as $$
                    from public.items where id = p_id), 'none')
 $$;
 
--- True for the dashboard SQL editor and the service-role import script.
+-- True for the dashboard SQL editor (no JWT) and the service-role import script.
+-- Reads the request's JWT, not current_user, so it is also right inside security-definer functions.
 create or replace function public.is_backend() returns boolean
-language sql stable as $$ select current_user in ('postgres','service_role','supabase_admin') $$;
+language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role'
+$$;
 
 -- ---------------------------------------------------------------------
 -- Item rules (who may change which columns, approval gate, boosts)
@@ -329,7 +332,12 @@ alter table public.locks    enable row level security;
 alter table public.settings enable row level security;
 alter table public.profiles enable row level security;
 
+-- New Supabase projects don't grant table access automatically, so grant it here.
+-- Row Level Security below still decides which rows each role may see or change.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on public.items, public.spend, public.locks, public.settings, public.profiles to authenticated, service_role;
 revoke all on public.items, public.spend, public.locks, public.settings, public.profiles from anon;
+grant execute on all functions in schema public to authenticated, service_role;
 
 drop policy if exists items_select on public.items;
 drop policy if exists items_update on public.items;
@@ -394,7 +402,7 @@ create or replace view public.public_calendar as
 create or replace view public.public_settings as
   select pause, pause_exempt, max_live from public.settings where id = 1;
 
-grant select on public.public_calendar, public.public_settings to anon, authenticated;
+grant select on public.public_calendar, public.public_settings to anon, authenticated, service_role;
 
 revoke execute on function public.boost_state(text) from public, anon;
 revoke execute on function public.boost_state_vals(text,text,date,date,int) from public, anon;

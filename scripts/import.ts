@@ -75,6 +75,10 @@ async function main() {
     link_live: !!(data.owner && data.owner.linkLive), changed_at: new Date().toISOString(),
   }));
 
+  const rf = await sb.rpc("reflow_schedule");
+  if (rf.error) fail("schedule check: " + rf.error.message);
+  console.log(`  ✓ schedule checked (one free day between posts): ${rf.data} moved`);
+
   console.log(`\nDone. ${target.toUpperCase()} now matches ${file}.\n`);
 }
 

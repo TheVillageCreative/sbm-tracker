@@ -153,11 +153,35 @@
    "changedAt": "2026-12-08T08:45:00Z"
   },
   {
+   "id": "zeal-5",
+   "series": "zeal",
+   "type": "reel",
+   "title": "",
+   "postDate": "2026-12-15",
+   "editDue": "",
+   "dateTBC": false,
+   "postedOn": [
+    "Ajuma's page"
+   ],
+   "boostedOn": "Ajuma's page",
+   "collab": "Zeal Scents",
+   "stage": "Editing",
+   "waiting": "Editor",
+   "approvals": {},
+   "boostStart": "",
+   "boostDays": 3,
+   "spentIG": 0,
+   "spentTT": 0,
+   "spendNote": "",
+   "notes": "",
+   "changedAt": "2026-12-08T08:45:00Z"
+  },
+  {
    "id": "visits-intro",
    "series": "visits",
    "type": "intro",
    "title": "",
-   "postDate": "2026-12-15",
+   "postDate": "2026-12-17",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -181,7 +205,7 @@
    "series": "visits",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-15",
+   "postDate": "2026-12-17",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -205,7 +229,7 @@
    "series": "visits",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-17",
+   "postDate": "2026-12-19",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -229,7 +253,7 @@
    "series": "visits",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-19",
+   "postDate": "2026-12-21",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -253,7 +277,7 @@
    "series": "visits",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-21",
+   "postDate": "2026-12-23",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -291,7 +315,7 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Goes at the end of every bank visit reel. Needed before Bank visit 1 on 15 Dec.",
+   "notes": "Goes at the end of every bank visit reel. Needed before Bank visit 1 on 17 Dec.",
    "changedAt": "2026-12-08T08:45:00Z"
   },
   {
@@ -313,7 +337,7 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Special thank-you credit to SBM, only in Bank visit 4 (21 Dec). Separate from the end credit.",
+   "notes": "Special thank-you credit to SBM, only in Bank visit 4 (23 Dec). Separate from the end credit.",
    "changedAt": "2026-12-08T08:45:00Z"
   },
   {
@@ -321,7 +345,7 @@
    "series": "money",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-23",
+   "postDate": "2026-12-25",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -527,7 +551,7 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 23 Dec.",
+   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 25 Dec.",
    "changedAt": "2026-12-08T08:45:00Z"
   },
   {
@@ -549,7 +573,7 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 23 Dec.",
+   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 25 Dec.",
    "changedAt": "2026-12-08T08:45:00Z"
   },
   {
