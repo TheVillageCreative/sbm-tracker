@@ -121,6 +121,8 @@ export function startTracker(): () => void {
   let pausePrompt: Record<string, string> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
+  // Cards are folded to one line; these are the open ones.
+  let openCards: Record<string, boolean> = {};
   let cache: any = {};
   let teamOpen = false;
   let loginMode: "" | "login" | "recover" = "";
@@ -143,7 +145,10 @@ export function startTracker(): () => void {
   function isNoPost(s: string) { return !!s && (S.noPostDays || []).indexOf(s) >= 0; }
   function noPostText() { return (S.noPostDays || []).slice().sort().map(fmtShort).join(", "); }
   function pauseText() { const p = pauseRange(); return p ? fmtShort(p[0]) + " to " + fmtShort(p[1]) : ""; }
-  function byDate(a: Item, b: Item) { return (TORDER[typeOf(a)] - TORDER[typeOf(b)]) || (a.postDate || "9").localeCompare(b.postDate || "9") || (effDue(a) || "9").localeCompare(effDue(b) || "9") || (a.id > b.id ? 1 : -1); }
+  function byDate(a: Item, b: Item) {
+    const ka = typeOf(a) === "asset" ? "9" + (effDue(a) || "9") : (a.postDate || "8"), kb = typeOf(b) === "asset" ? "9" + (effDue(b) || "9") : (b.postDate || "8");
+    return ka.localeCompare(kb) || (TORDER[typeOf(a)] - TORDER[typeOf(b)]) || (a.id > b.id ? 1 : -1);
+  }
   function numbering(): Record<string, number> {
     if (cache.nums) return cache.nums;
     const m: Record<string, number> = {};
@@ -394,21 +399,133 @@ export function startTracker(): () => void {
       toast("Spend submitted for " + nameOf(v) + ". A super admin can now lock it."); reloadOne("spend");
     });
   }
-  function addItem(sid: string, type: string) {
+  // ---- Add a reel, intro or asset: a pop-up form, then a confirm step.
+  function nextFreeDay(after: string) {
+    const taken = videos.filter((x) => typeOf(x) !== "asset" && x.postDate).map((x) => x.postDate);
+    let d = addDays(pd(after), 2);
+    for (let i = 0; i < 120; i++) {
+      const k = ymd(d), near = taken.some((t) => Math.abs(dayDiff(t, k)) < 2);
+      if (!near && !isNoPost(k)) return k;
+      d = addDays(d, 1);
+    }
+    return ymd(d);
+  }
+  function suggestDue(sid: string, which: string) {
+    const rs = videos.filter((x) => x.series === sid && isReel(x) && x.postDate).sort((a, b) => a.postDate.localeCompare(b.postDate));
+    if (!rs.length) return "";
+    let d = addDays(pd((which === "last" ? rs[rs.length - 1] : rs[0]).postDate), -2);
+    while (isNoPost(ymd(d))) d = addDays(d, -1);
+    return ymd(d);
+  }
+  function closeDialog() { const b = $("dialog"); b.hidden = true; b.textContent = ""; b.onclick = null; }
+  const onDialogKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !$("dialog").hidden) closeDialog(); };
+  function openAdd(sid: string, type: "reel" | "intro" | "asset") {
+    const s = seriesOf(sid); if (!s || !isAdmin()) return;
+    const rs = videos.filter((x) => x.series === sid && isReel(x) && x.postDate).sort((a, b) => a.postDate.localeCompare(b.postDate));
+    const f: Record<string, any> = {
+      title: "", postDate: type === "reel" ? nextFreeDay(rs.length ? rs[rs.length - 1].postDate : ymd(addDays(today(), -2))) : type === "intro" ? (rs[0]?.postDate || "") : "",
+      boostDays: s.days, collab: s.collab, editDue: "", neededFor: "first", notes: "", tentative: false,
+    };
+    if (type === "asset") f.editDue = suggestDue(sid, "first");
+    const kind = type === "reel" ? "reel" : type === "intro" ? "intro" : "asset";
+    const box = $("dialog");
+    box.hidden = false;
+    box.onclick = (e: MouseEvent) => { if (e.target === box) closeDialog(); };
+    const field = (label: string, input: any, hint?: string) => el("label", { class: "fld" }, [label, input, hint ? el("span", { class: "hint t-muted", text: hint }) : null]);
+    const inp = (key: string, type2: string, attrs: Record<string, string> = {}) => {
+      const i = el("input", { type: type2, ...attrs }); i.value = f[key] == null ? "" : String(f[key]);
+      i.addEventListener("input", () => { f[key] = type2 === "number" ? +i.value : i.value; });
+      return i;
+    };
+    const drawForm = (err?: string) => {
+      box.textContent = "";
+      const w = el("div", { class: "pad authbox panel dlg", role: "dialog", "aria-modal": "true", "aria-labelledby": "dlg-h" });
+      const x = el("button", { class: "closex", type: "button", "aria-label": "Close", text: "×" }); x.addEventListener("click", closeDialog); w.appendChild(x);
+      w.appendChild(el("h2", { class: "sec-h", id: "dlg-h", text: "Add " + (type === "asset" ? "an asset" : "a " + kind) + " to " + s.name }));
+      w.appendChild(el("p", { class: "sub", text: type === "asset" ? "Assets are internal pieces (credits, intros, outros) that go inside the reels. They're never posted on their own." : type === "intro" ? "The intro posts on the same day as the series' first reel, with no collab and no boost." : "Fill in the details, then press Done. You'll get one more check before it's added." }));
+      const form = el("form", { class: "dlgform" });
+      if (type === "asset") {
+        const t1 = inp("title", "text", { required: "required", placeholder: "e.g. Bank visit end credit" });
+        form.appendChild(field("Asset name *", t1));
+        const nf = el("select"); [["first", "The first reel of " + s.short], ["last", "The last reel of " + s.short], ["", "Not linked to a reel"]].forEach((o) => nf.appendChild(el("option", { value: o[0], text: o[1] })));
+        nf.value = f.neededFor;
+        const due = inp("editDue", "date", { required: "required" });
+        nf.addEventListener("change", () => { f.neededFor = nf.value; if (nf.value) { f.editDue = suggestDue(sid, nf.value); due.value = f.editDue; } });
+        form.appendChild(field("Needed before", nf, "Its due date stays ahead of this reel if the schedule moves."));
+        form.appendChild(field("Edit due *", due, "Suggested: 2 days before that reel posts."));
+      } else if (type === "reel") {
+        const pdIn = inp("postDate", "date", { required: "required" });
+        form.appendChild(field("Post date *", pdIn, "Suggested: the next free day after " + s.short + "'s last reel. Later posts move along if needed."));
+        form.appendChild(field("Boost days *", inp("boostDays", "number", { min: "0", max: "60", required: "required" }), "Boosted on " + s.boostOn + ". The boost starts the day after posting."));
+        form.appendChild(field("Collab", inp("collab", "text", { placeholder: "Leave empty if to confirm" })));
+        form.appendChild(field("Edit due", inp("editDue", "date"), "Optional. Leave empty to use the series date."));
+      } else {
+        form.appendChild(el("div", { class: "fld" }, ["Post date", el("span", { class: "val", text: f.postDate ? fmt(f.postDate) + " (with " + s.short + "'s first reel)" : "Set when the first reel is added" })]));
+        form.appendChild(field("Edit due", inp("editDue", "date"), "Optional."));
+      }
+      const tc = el("input", { type: "checkbox" }); tc.checked = !!f.tentative; tc.addEventListener("change", () => { f.tentative = tc.checked; });
+      if (type === "asset" || f.editDue !== undefined) form.appendChild(el("label", { class: "keep" }, [tc, "The edit-due date is tentative"]));
+      form.appendChild(field("Notes", inp("notes", "text", { placeholder: "Optional" })));
+      form.appendChild(el("div", { class: "authmsg err", role: "alert", text: err || "" }));
+      const done = el("button", { class: "btn prim", type: "submit", text: "Done" });
+      const cancel = el("button", { class: "btn", type: "button", text: "Cancel" }); cancel.addEventListener("click", closeDialog);
+      form.appendChild(el("div", { class: "row" }, [done, cancel]));
+      form.addEventListener("submit", (e: Event) => {
+        e.preventDefault();
+        if (type === "asset" && !String(f.title).trim()) return drawForm("Give the asset a name.");
+        if (type === "asset" && !f.editDue) return drawForm("Set when the asset is due.");
+        if (type === "reel" && !f.postDate) return drawForm("Set a post date.");
+        if (type === "reel" && isNoPost(f.postDate)) return drawForm("Nobody posts on " + fmt(f.postDate) + ". Pick another day.");
+        if (type === "reel" && (!(+f.boostDays >= 0) || +f.boostDays > 60)) return drawForm("Boost days must be between 0 and 60.");
+        drawConfirm();
+      });
+      w.appendChild(form); box.appendChild(w);
+      (form.querySelector("input,select") as HTMLElement | null)?.focus();
+    };
+    const drawConfirm = () => {
+      box.textContent = "";
+      const w = el("div", { class: "pad authbox panel dlg", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "dlg-h" });
+      const label = type === "asset" ? "“" + String(f.title).trim() + "”" : type === "intro" ? s.short + " intro" : "a new " + s.short + " reel";
+      w.appendChild(el("h2", { class: "sec-h", id: "dlg-h", text: "Add " + label + " to " + s.name + "?" }));
+      const lines: string[] = [];
+      if (type === "reel") {
+        lines.push("Posts " + fmt(f.postDate) + " on " + s.postOn.join(" + "));
+        if (+f.boostDays > 0) lines.push("Boost: " + f.boostDays + " days from " + fmt(ymd(addDays(pd(f.postDate), 1))) + " on " + s.boostOn);
+        lines.push("Collab: " + (String(f.collab).trim() || "to confirm"));
+        const clash = videos.some((x) => typeOf(x) !== "asset" && x.postDate && Math.abs(dayDiff(x.postDate, f.postDate)) < 2 && x.postDate >= f.postDate);
+        if (clash) lines.push("Later posts will move along to keep a free day between posts.");
+      }
+      if (type === "intro") lines.push(f.postDate ? "Posts " + fmt(f.postDate) + ", with " + s.short + "'s first reel" : "Posts with the first reel");
+      if (type === "asset") lines.push("Due " + fmt(f.editDue) + (f.neededFor ? ", before the " + f.neededFor + " " + s.short + " reel" : ""));
+      if (type !== "asset" && f.editDue) lines.push("Edit due " + fmt(f.editDue));
+      if (f.tentative) lines.push("The due date is marked tentative");
+      lines.push("Starts at Editing, waiting on the editor");
+      w.appendChild(el("ul", { class: "confirmlist" }, lines.map((t) => el("li", { text: t }))));
+      const yes = el("button", { class: "btn prim", type: "button", text: "Yes, add it" });
+      const back = el("button", { class: "btn", type: "button", text: "Back" }); back.addEventListener("click", () => drawForm());
+      yes.addEventListener("click", () => { yes.disabled = true; addItem(sid, type, f); closeDialog(); });
+      w.appendChild(el("div", { class: "row" }, [yes, back]));
+      box.appendChild(w); yes.focus();
+    };
+    drawForm();
+  }
+  function addItem(sid: string, type: string, f: Record<string, any> = {}) {
     const s = seriesOf(sid); if (!sb || !s || !isAdmin()) { toast("Only a super admin can add items."); return; }
     const mine = videos.filter((v) => v.series === sid && isReel(v)).sort((a, b) => (a.postDate || "").localeCompare(b.postDate || ""));
     const last = mine.length ? mine[mine.length - 1].postDate : ymd(today());
-    const date = type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : type === "asset" ? "" : ymd(addDays(pd(last), 2));
+    const date = type === "asset" ? "" : f.postDate || (type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : ymd(addDays(pd(last), 2)));
     const id = sid + "-" + Date.now().toString(36);
     const d = {
-      id, series: sid, type, title: type === "asset" ? "New asset" : "", postDate: date, editDue: "", dateTBC: false, neededFor: type === "asset" ? "first" : "",
+      id, series: sid, type, title: type === "asset" ? String(f.title || "New asset").trim() : "", postDate: date, editDue: f.editDue || "", dateTBC: !!f.tentative, neededFor: type === "asset" ? (f.neededFor ?? "first") : "",
       postedOn: type === "reel" ? s.postOn : type === "intro" ? ["Ajuma's page"] : [], boostedOn: type === "reel" ? s.boostOn : "",
-      collab: type === "reel" ? s.collab : "", stage: "Editing", waiting: "Editor", approvals: {},
-      boostStart: "", boostDays: type === "reel" ? s.days : 0, notes: "",
+      collab: type === "reel" ? (f.collab !== undefined ? String(f.collab).trim() : s.collab) : "", stage: "Editing", waiting: "Editor", approvals: {},
+      boostStart: "", boostDays: type === "reel" ? (f.boostDays !== undefined ? +f.boostDays : s.days) : 0, notes: String(f.notes || ""),
     };
     Promise.resolve(sb.from("items").insert(itemToRow(d))).then((res) => {
       if (res.error) { toast(friendly(res.error)); reloadOne("items"); return; }
-      reflow(id);
+      openCards[id] = true;
+      toast((type === "asset" ? String(f.title || "Asset") : type === "intro" ? s.short + " intro" : "New " + s.short + " reel") + " added.");
+      reflow(id, date || undefined);
     });
   }
   function removeItem(id: string) {
@@ -446,7 +563,53 @@ export function startTracker(): () => void {
     if (seesMoney()) { const t0 = totals(); tiles.push([kes(t0.spent), "spent on ads so far", ""]); tiles.push([kes(t0.left), "left to spend of " + kes(S.pool), ""]); }
     tiles.forEach((x) => t.appendChild(el("div", { class: "tile" + (x[2] ? " " + x[2] : "") }, [el("b", { text: x[0] }), el("span", { text: x[1] })])));
   }
-  function jump(v: Item) { const r = document.getElementById("row-" + v.id); if (r) { r.scrollIntoView({ behavior: "smooth", block: "center" }); const f = r.querySelector("select,input") as HTMLElement | null; if (f) f.focus({ preventScroll: true }); } }
+  function jump(v: Item) {
+    if (!openCards[v.id]) { openCards[v.id] = true; renderAll(true); }
+    const r = document.getElementById("row-" + v.id);
+    if (r) { r.scrollIntoView({ behavior: "smooth", block: "start" }); const f = r.querySelector(".ibody select:not(:disabled),.ibody input:not(:disabled)") as HTMLElement | null; if (f) f.focus({ preventScroll: true }); }
+  }
+  // ---- "Needs you": what this person should do next, soonest first.
+  type Todo = { v: Item; date: string; why: string; hot?: boolean; lock?: boolean };
+  function todos(): Todo[] {
+    const tk = ymd(today()), soon = ymd(addDays(today(), 2)), out: Todo[] = [];
+    videos.forEach((v) => {
+      const st = boostState(v), due = effDue(v), r = rank(v.stage), m = missing(v), t = typeOf(v);
+      const overdue = !!due && !isApproved(v) && due < tk;
+      if (isAdmin()) {
+        if (st === "submitted") out.push({ v, date: boostEnd(v), why: "Spend submitted (" + kes(actualOf(v)) + "). Check it and lock it.", lock: true, hot: true });
+        if (r === 1 && m.length && m.indexOf("Village") < 0) out.push({ v, date: v.postDate || due, why: "In review. Tick " + m.join(" and ") + " when they approve." });
+        if (r === 1 && m.indexOf("Village") >= 0) out.push({ v, date: due || v.postDate, why: "Ready for your internal approval." });
+        if (t !== "asset" && v.postDate && v.postDate >= tk && v.postDate <= soon && !isApproved(v)) out.push({ v, date: v.postDate, why: "Posts " + fmt(v.postDate) + " but isn't approved yet.", hot: true });
+        if (overdue) out.push({ v, date: due, why: "Edit is overdue (was due " + fmtShort(due) + ").", hot: true });
+        if (st === "awaiting" && dayDiff(tk, boostEnd(v)) > 2) out.push({ v, date: boostEnd(v), why: "Boost ended " + fmtShort(boostEnd(v)) + ". The poster hasn't entered spend yet." });
+      }
+      if (isPoster()) {
+        if (st === "awaiting") out.push({ v, date: boostEnd(v), why: "Boost ended " + fmtShort(boostEnd(v)) + ". Enter what was spent, then press Done.", hot: true });
+        if (t !== "asset" && v.postDate && v.postDate >= tk && v.postDate <= soon && r >= 3 && r < 5) out.push({ v, date: v.postDate, why: (v.postDate === tk ? "Posts today" : "Posts " + fmt(v.postDate)) + " on " + postOnText(v) + "." + (r === 3 ? " Approved: schedule it." : ""), hot: v.postDate === tk });
+        if (st === "planned" && effStart(v) <= soon) out.push({ v, date: effStart(v), why: "Boost starts " + fmt(effStart(v)) + " on " + boostOnText(v) + " for " + v.boostDays + " days." });
+      }
+      if (isEditor()) {
+        if (v.stage === "Changes needed") out.push({ v, date: due || v.postDate, why: "Changes requested. " + (v.notes ? "Note: " + v.notes : "Check the notes."), hot: true });
+        else if (due && !isApproved(v) && r === 0 && due <= ymd(addDays(today(), 3))) out.push({ v, date: due, why: overdue ? "Overdue (was due " + fmtShort(due) + ")." : "Edit due " + fmt(due) + ".", hot: overdue || due === tk });
+      }
+    });
+    return out.sort((a, b) => (a.date || "9").localeCompare(b.date || "9") || (b.hot ? 1 : 0) - (a.hot ? 1 : 0));
+  }
+  function renderTodo() {
+    const box = $("todolist"); box.textContent = "";
+    $("todo-sub").textContent = isAdmin() ? "Approvals to tick, spend to lock, and anything late. Open one to deal with it." : isPoster() ? "Posts and boosts coming up, and spend to enter. Open one to deal with it." : "Edits due soon and changes requested. Open one to deal with it.";
+    const list = todos();
+    if (!list.length) { box.appendChild(el("div", { class: "empty", text: "Nothing needs you right now. ✓" })); return; }
+    list.forEach((x) => {
+      const v = x.v;
+      const t = el("span", { class: "t" }, [sdot(v.series), el("span", { text: nameOf(v) })]);
+      if (typeOf(v) === "asset") t.appendChild(el("span", { class: "tag tent", text: "Asset" }));
+      const acts = el("span", { class: "todoacts" });
+      if (x.lock && isAdmin()) { const lk = el("button", { class: "btn prim", type: "button", text: "Lock" }); lk.addEventListener("click", () => lockBoost(v)); acts.appendChild(lk); }
+      const op = el("button", { class: "btn", type: "button", text: "Open" }); op.addEventListener("click", () => jump(v)); acts.appendChild(op);
+      box.appendChild(el("div", { class: "nrow todo" + (x.hot ? " hot" : "") }, [el("span", { class: "d", text: x.date ? fmtShort(x.date) : "–" }), t, acts, el("span", { class: "w", text: x.why })]));
+    });
+  }
   function renderDue() {
     const box = $("duelist"); box.textContent = "";
     const list = videos.filter((v) => effDue(v) && !isApproved(v)).sort((a, b) => effDue(a).localeCompare(effDue(b)) || byDate(a, b)).slice(0, 8);
@@ -759,7 +922,8 @@ export function startTracker(): () => void {
       const frozen = !boostOpen(v);
       const follows = t === "intro" && videos.some((x) => x.series === v.series && isReel(x) && x.postDate);
       const pi = inputOf(v, "postDate", "date", { label: "Post date", disabled: !canField("postDate", v) || frozen || follows, onchange: (val) => setPost(v, val) });
-      const ph = frozen ? "Fixed once the boost starts" : follows ? "Posts with " + (seriesOf(v.series)?.short || "") + " 1" : "";
+      const fst = boostState(v);
+      const ph = frozen ? (fst === "running" ? "Fixed: the boost is running" : fst === "locked" ? "Fixed: spend is locked" : "Fixed: the boost has ended") : follows ? "Posts with " + (seriesOf(v.series)?.short || "") + " 1" : "";
       const pl = lab("Post date", pi, ph ? el("span", { class: "hint t-muted", text: ph }) : null);
       if (!follows) {
         const kc = el("input", { type: "checkbox" }); kc.checked = !!v.dateLocked;
@@ -908,10 +1072,28 @@ export function startTracker(): () => void {
     const v = viewOf(orig);
     const t = typeOf(v), st = boostState(v);
     const attn = ((isAdmin() || isPoster()) && st === "awaiting") || (isAdmin() && st === "submitted");
-    const box = el("div", { class: "item" + (t === "asset" ? " asset" : "") + (attn ? " attn" : ""), id: "row-" + v.id });
-    const head = el("div", { class: "ihead" }, [el("span", { class: "nm", text: nameOf(v) }), el("span", { class: "ty" + (t === "asset" ? " asset" : ""), text: t === "reel" ? "Reel" : t === "intro" ? "Intro" : "Asset · internal" }), pill(v.stage || "Editing")]);
+    const isOpen = !!openCards[v.id] || !!held[v.id];
+    const box = el("div", { class: "item" + (t === "asset" ? " asset" : "") + (attn ? " attn" : "") + (isOpen ? " open" : ""), id: "row-" + v.id });
+    // One-line summary: click to open or fold the card.
+    const w0 = warnFor(v);
+    const when = t === "asset" ? (effDue(v) ? "Due " + fmt(effDue(v)) : "No due date") : (v.postDate ? "Posts " + fmt(v.postDate) : "No post date");
+    const head = el("div", { class: "ihead isum", role: "button", tabindex: "0", "aria-expanded": isOpen ? "true" : "false", title: isOpen ? "Fold this card" : "Open this card to see and change it" }, [
+      el("span", { class: "chev", "aria-hidden": "true", text: "›" }),
+      el("span", { class: "nm", text: nameOf(v) }),
+      el("span", { class: "ty" + (t === "asset" ? " asset" : ""), text: t === "reel" ? "Reel" : t === "intro" ? "Intro" : "Asset · internal" }),
+      pill(v.stage || "Editing"),
+      el("span", { class: "when", text: when }),
+    ]);
+    if (t === "asset") { const ds0 = dueStatus(v); if (ds0) head.appendChild(el("span", { class: "hint " + ds0.c, text: ds0.t })); }
+    if (t === "reel") { const tg0 = stateTag(v, st); if (tg0) { tg0.style.setProperty("--s", "var(--se-" + v.series + ")"); head.appendChild(tg0); } }
+    if (v.dateTBC) head.appendChild(el("span", { class: "tag tent", text: "Tentative" }));
+    if (w0) head.appendChild(el("span", { class: "warnicon", title: w0, text: "⚠" }));
     if (v.changedAt) head.appendChild(el("span", { class: "chg", text: "Changed " + fmtStamp(v.changedAt) }));
+    const toggle = () => { if (held[v.id] && openCards[v.id]) { toast("Press Done or Cancel first."); return; } openCards[v.id] = !box.classList.contains("open"); box.classList.toggle("open", openCards[v.id]); head.setAttribute("aria-expanded", openCards[v.id] ? "true" : "false"); };
+    head.addEventListener("click", toggle);
+    head.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
     box.appendChild(head);
+    const body = el("div", { class: "ibody" });
     if (t !== "asset") {
       const badges = el("div", { class: "badges" });
       badges.appendChild(el("span", { class: "badge", text: "Post on: " + postOnText(v) }));
@@ -922,16 +1104,16 @@ export function startTracker(): () => void {
         else badges.appendChild(el("span", { class: "badge", text: "Boost on: " + (bo || "not boosted") }));
       }
       badges.appendChild(el("span", { class: "where", text: t === "intro" ? "No collab" : v.collab ? "Collab: " + v.collab : "Collab: to confirm" }));
-      box.appendChild(badges);
+      body.appendChild(badges);
     }
-    box.appendChild(el("div", { class: "halves" }, [editHalf(v), boostHalf(v)]));
+    body.appendChild(el("div", { class: "halves" }, [editHalf(v), boostHalf(v)]));
     if (held[v.id]) box.classList.add("dirty");
     const dn = el("button", { class: "btn prim", type: "button", text: "Done" }); dn.addEventListener("click", () => doneItem(v.id));
     const cx = el("button", { class: "btn", type: "button", text: "Cancel" }); cx.addEventListener("click", () => cancelItem(v.id));
     const bar = el("div", { class: "donebar", id: "done-" + v.id }, [el("span", { class: "t-muted", text: "Unsaved changes to " + nameOf(v) + "." }), dn, cx]);
     bar.hidden = !held[v.id];
-    box.appendChild(bar);
-    const w = warnFor(v); if (w) box.appendChild(el("div", { class: "warnline", text: "Warning: " + w }));
+    const doneBar = bar;
+    if (w0) body.appendChild(el("div", { class: "warnline", text: "Warning: " + w0 }));
     if (isAdmin()) {
       const acts = el("div", { class: "lockrow" });
       if (isLocked(v)) acts.appendChild(el("span", { class: "hint t-muted", text: "Locked reels can't be deleted." }));
@@ -947,8 +1129,10 @@ export function startTracker(): () => void {
         });
         acts.appendChild(d);
       }
-      box.appendChild(acts);
+      body.appendChild(acts);
     }
+    box.appendChild(body);
+    box.appendChild(doneBar);
     return box;
   }
   function renderSeries() {
@@ -962,10 +1146,14 @@ export function startTracker(): () => void {
       di.addEventListener("change", () => saveSettings((x) => { x.seriesDue = x.seriesDue || {}; x.seriesDue[s.id] = di.value; }));
       acts.appendChild(el("label", { class: "fld" }, ["All edits due by", di]));
       if (isAdmin()) {
-        const a1 = el("button", { class: "btn", type: "button", text: "Add reel" }); a1.addEventListener("click", () => addItem(s.id, "reel")); acts.appendChild(a1);
-        if (!intros) { const a2 = el("button", { class: "btn", type: "button", text: "Add intro" }); a2.addEventListener("click", () => addItem(s.id, "intro")); acts.appendChild(a2); }
-        const a3 = el("button", { class: "btn", type: "button", text: "Add asset" }); a3.addEventListener("click", () => addItem(s.id, "asset")); acts.appendChild(a3);
+        const a1 = el("button", { class: "btn", type: "button", text: "+ Add reel" }); a1.addEventListener("click", () => openAdd(s.id, "reel")); acts.appendChild(a1);
+        if (!intros) { const a2 = el("button", { class: "btn", type: "button", text: "+ Add intro" }); a2.addEventListener("click", () => openAdd(s.id, "intro")); acts.appendChild(a2); }
+        const a3 = el("button", { class: "btn", type: "button", text: "+ Add asset" }); a3.addEventListener("click", () => openAdd(s.id, "asset")); acts.appendChild(a3);
       }
+      const anyOpen = mine.some((v) => openCards[v.id]);
+      const fa = el("button", { class: "btn", type: "button", text: anyOpen ? "Fold all" : "Open all" });
+      fa.addEventListener("click", () => { mine.forEach((v) => { if (anyOpen) { if (!held[v.id]) delete openCards[v.id]; } else openCards[v.id] = true; }); renderAll(true); });
+      acts.appendChild(fa);
       const cnt = reels + (reels === 1 ? " reel" : " reels") + (intros ? " + intro" : "") + (assets ? " + " + assets + (assets === 1 ? " asset" : " assets") : "");
       g.appendChild(el("div", { class: "shead" }, [el("div", { class: "ti" }, [el("h2", { text: s.name + " · " + cnt }), el("span", { text: s.sub })]), acts]));
       if (s.id === "digital") {
@@ -978,11 +1166,11 @@ export function startTracker(): () => void {
       const list = el("div", { class: "items" });
       const posts = mine.filter((v) => typeOf(v) !== "asset"), assetsOnly = mine.filter((v) => typeOf(v) === "asset");
       if (posts.length) {
-        list.appendChild(el("div", { class: "subhead" }, [el("b", { text: "Reels" + (intros ? " and intro" : "") }), el("span", { text: "Posted on social. " + reels + (reels === 1 ? " reel" : " reels") + (intros ? " + intro" : "") }) ]));
+        list.appendChild(el("div", { class: "subhead" }, [el("b", { text: "Reels" + (intros ? " and intro" : "") + " · by post date" }), el("span", { text: "Posted on social. Click one to open it. " + reels + (reels === 1 ? " reel" : " reels") + (intros ? " + intro" : "") }) ]));
         posts.forEach((v) => list.appendChild(itemBlock(v)));
       }
       if (assetsOnly.length) {
-        list.appendChild(el("div", { class: "subhead asset" }, [el("b", { text: "Assets" }), el("span", { text: "Internal pieces that go inside the reels. Never posted on their own. Approved by Village." })]));
+        list.appendChild(el("div", { class: "subhead asset" }, [el("b", { text: "Assets" + " · by due date" }), el("span", { text: "Internal pieces that go inside the reels. Never posted on their own. Approved by Village." })]));
         assetsOnly.forEach((v) => list.appendChild(itemBlock(v)));
       }
       if (!mine.length) list.appendChild(el("div", { class: "item empty", text: "Nothing here yet." }));
@@ -996,6 +1184,7 @@ export function startTracker(): () => void {
   function layout() {
     $("testbar").hidden = APP_ENV === "live";
     $("tiles").hidden = !role;
+    $("todo").hidden = !isCrew();
     $("lists").hidden = !role;
     $("due-panel").hidden = !isCrew();
     $("next-panel").hidden = !role;
@@ -1014,7 +1203,7 @@ export function startTracker(): () => void {
     if (!force && typing()) { pending = true; return; }
     pending = false; cache = {};
     if (role) { renderTiles(); renderNext(); }
-    if (isCrew()) renderDue();
+    if (isCrew()) { renderDue(); renderTodo(); }
     renderCalendar();
     if (seesMoney()) renderBudget();
     if (isCrew()) renderSeries();
@@ -1209,6 +1398,7 @@ export function startTracker(): () => void {
   document.addEventListener("focusout", onFocusOut);
   document.addEventListener("visibilitychange", onVisible);
   document.addEventListener("keydown", onLoginKey);
+  document.addEventListener("keydown", onDialogKey);
   window.addEventListener("beforeunload", onLeave);
   let authSub: { unsubscribe: () => void } | null = null;
   if (!configured || !sb) {
@@ -1232,6 +1422,7 @@ export function startTracker(): () => void {
     document.removeEventListener("focusout", onFocusOut);
     document.removeEventListener("visibilitychange", onVisible);
     document.removeEventListener("keydown", onLoginKey);
+    document.removeEventListener("keydown", onDialogKey);
     window.removeEventListener("beforeunload", onLeave);
     clearInterval(pollTimer); clearTimeout(toastTimer);
     Object.keys(reloadTimers).forEach((k) => clearTimeout(reloadTimers[k]));

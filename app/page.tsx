@@ -24,6 +24,12 @@ export default function Page() {
         <div id="login" className="modal" hidden />
         <section id="team" className="panel" hidden aria-labelledby="team-h" />
 
+        <section id="todo" className="panel list" aria-labelledby="todo-h" hidden>
+          <h2 id="todo-h" className="sec-h">Needs you</h2>
+          <p className="sub" id="todo-sub" />
+          <div id="todolist" />
+        </section>
+
         <section id="tiles" aria-label="Summary" hidden />
 
         <div id="lists" hidden>
@@ -52,6 +58,7 @@ export default function Page() {
 
         <section id="series" aria-label="Reels by series" hidden />
 
+        <div id="dialog" className="modal" hidden />
         <div id="toast" role="alert" />
       </div>
     </>
