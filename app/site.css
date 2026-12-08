@@ -69,3 +69,29 @@
 .foot{gap:2px;padding-top:2px}
 .live,.due{font-size:11px}
 .legend .npd{display:inline-block;width:22px;height:12px;border-radius:4px;margin-right:5px;vertical-align:-2px;border:1px solid var(--line);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--line) 70%,var(--panel)) 0 4px,var(--panel) 4px 8px)}
+
+/* sign-in pop-up */
+.modal{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,#0b1117 55%,transparent)}
+.modal .authbox{position:relative;width:min(100%,420px);max-width:420px;padding:26px 24px 22px;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.modal .authbox .sub{margin:0}
+.closex{position:absolute;top:10px;right:12px;border:0;background:none;font-size:24px;line-height:1;color:var(--muted);cursor:pointer;padding:4px 8px;border-radius:6px}
+.closex:hover{color:var(--ink);background:color-mix(in srgb,var(--line) 50%,transparent)}
+.authbox .fld{font-size:13px;gap:5px}
+.authbox .fld input{padding:9px 10px;font-size:15px}
+.pwwrap{position:relative;display:block}
+.pwwrap input{padding-right:42px!important}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);cursor:pointer;padding:6px;border-radius:6px;display:flex}
+.eye:hover{color:var(--accent)}
+
+/* tables: grouped spend and more room */
+.btable th{padding:9px 14px}
+.btable td{padding:11px 14px}
+.btable td.num,.btable th.num{text-align:right}
+.btable tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+#bwrap{gap:20px;padding:22px}
+.spgroups{display:flex;flex-direction:column;gap:18px}
+.spgroup{border:1px solid var(--line);border-left:5px solid var(--s);border-radius:10px;padding:14px 14px 6px;background:color-mix(in srgb,var(--s) 4%,var(--panel))}
+.sphead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin-bottom:6px}
+.sphead h4{margin:0;font-size:15px;font-weight:700;color:var(--s)}
+.sphead span{font-size:13px}
+.sptable{min-width:720px}

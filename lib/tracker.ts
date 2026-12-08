@@ -626,29 +626,48 @@ export function startTracker(): () => void {
     tb.appendChild(body); sc.appendChild(tb); w.appendChild(sc);
     if (Math.round(total * 100) !== 10000) w.appendChild(el("div", { class: "badnote", text: "The shares add up to " + (Math.round(total * 10) / 10) + "%, not 100%. The plan will not match the pool until they do." }));
 
-    // Spend per reel
-    const reels = videos.filter(isBoosted).sort((a, b) => effStart(a).localeCompare(effStart(b)));
-    if (reels.length) {
+    // Spend per reel, one table per series
+    const boosted = videos.filter(isBoosted);
+    if (boosted.length) {
       w.appendChild(el("h3", { class: "sec-h3", text: "Spend per reel" }));
-      const sc2 = el("div", { class: "bscroll" }), tb2 = el("table", { class: "btable" });
-      const hr2 = el("tr"); ["Reel", "Boost on", "Boost", "State", "Plan", "Instagram", "TikTok", "Total", "Against plan"].forEach((h) => hr2.appendChild(el("th", { text: h })));
-      tb2.appendChild(el("thead", null, [hr2]));
-      const b2 = el("tbody");
-      reels.forEach((v) => {
-        const p = planFor(v), st = boostState(v), a = actualOf(v), done = st === "submitted" || st === "locked";
-        let vs = { t: "–", c: "t-muted" };
-        if (done) { const d = a - p.perVideo; vs = Math.abs(d) < 1 ? { t: "On budget", c: "t-green" } : d > 0 ? { t: kes(d) + " over", c: "t-red" } : { t: kes(-d) + " under", c: "t-blue" }; }
-        const tr = el("tr");
-        tr.appendChild(el("td", null, [sdot(v.series), " " + nameOf(v)]));
-        tr.appendChild(el("td", { text: boostOnText(v) }));
-        tr.appendChild(el("td", { text: fmtShort(effStart(v)) + " – " + fmtShort(boostEnd(v)) }));
-        tr.appendChild(el("td", { text: stateLabel(st) }));
-        tr.appendChild(el("td", { text: kes(p.perVideo) }));
-        tr.appendChild(el("td", { text: kes(v.spentIG) })); tr.appendChild(el("td", { text: kes(v.spentTT) }));
-        tr.appendChild(el("td", { text: kes(a) })); tr.appendChild(el("td", { class: vs.c, text: vs.t }));
-        b2.appendChild(tr);
+      const groups = el("div", { class: "spgroups" });
+      SERIES.forEach((s) => {
+        const rs = boosted.filter((v) => v.series === s.id).sort((a, b) => effStart(a).localeCompare(effStart(b)));
+        if (!rs.length) return;
+        const c = seriesCalc(s.id);
+        let sIG = 0, sTT = 0;
+        rs.forEach((v) => { sIG += num(v.spentIG); sTT += num(v.spentTT); });
+        const g = el("div", { class: "spgroup" }); g.style.setProperty("--s", "var(--se-" + s.id + ")");
+        g.appendChild(el("div", { class: "sphead" }, [
+          el("h4", null, [sdot(s.id), " " + s.name]),
+          el("span", { class: "t-muted", text: kes(sIG + sTT) + " spent of " + kes(c.B) + " · boosted on " + s.boostOn }),
+        ]));
+        const sc2 = el("div", { class: "bscroll" }), tb2 = el("table", { class: "btable sptable" });
+        const hr2 = el("tr"); ["Reel", "Boost dates", "State", "Plan", "Instagram", "TikTok", "Total", "Against plan"].forEach((h, i) => hr2.appendChild(el("th", { class: i >= 3 && i <= 6 ? "num" : "", text: h })));
+        tb2.appendChild(el("thead", null, [hr2]));
+        const b2 = el("tbody");
+        rs.forEach((v) => {
+          const p = planFor(v), st = boostState(v), a = actualOf(v), done = st === "submitted" || st === "locked";
+          let vs = { t: "–", c: "t-muted" };
+          if (done) { const d = a - p.perVideo; vs = Math.abs(d) < 1 ? { t: "On budget", c: "t-green" } : d > 0 ? { t: kes(d) + " over", c: "t-red" } : { t: kes(-d) + " under", c: "t-blue" }; }
+          const tr = el("tr");
+          tr.appendChild(el("td", { text: nameOf(v) }));
+          tr.appendChild(el("td", { text: fmtShort(effStart(v)) + " – " + fmtShort(boostEnd(v)) }));
+          tr.appendChild(el("td", { text: stateLabel(st) }));
+          tr.appendChild(el("td", { class: "num", text: kes(p.perVideo) }));
+          tr.appendChild(el("td", { class: "num", text: kes(v.spentIG) })); tr.appendChild(el("td", { class: "num", text: kes(v.spentTT) }));
+          tr.appendChild(el("td", { class: "num", text: kes(a) })); tr.appendChild(el("td", { class: vs.c, text: vs.t }));
+          b2.appendChild(tr);
+        });
+        const ft = el("tr", { class: "tot" });
+        ft.appendChild(el("td", { text: "Total" })); ft.appendChild(el("td")); ft.appendChild(el("td"));
+        ft.appendChild(el("td", { class: "num", text: kes(c.B) }));
+        ft.appendChild(el("td", { class: "num", text: kes(sIG) })); ft.appendChild(el("td", { class: "num", text: kes(sTT) }));
+        ft.appendChild(el("td", { class: "num", text: kes(sIG + sTT) })); ft.appendChild(el("td"));
+        b2.appendChild(ft);
+        tb2.appendChild(b2); sc2.appendChild(tb2); g.appendChild(sc2); groups.appendChild(g);
       });
-      tb2.appendChild(b2); sc2.appendChild(tb2); w.appendChild(sc2);
+      w.appendChild(groups);
     }
     w.appendChild(el("div", { class: "fld" }, ["TikTok bundles (the tracker picks the best fit for each day)"]));
     const bl = el("div", { class: "bundles" });
@@ -961,22 +980,47 @@ export function startTracker(): () => void {
     if (isAdmin()) { const tb = el("button", { class: "btn", type: "button", text: teamOpen ? "Close team" : "Team" }); tb.addEventListener("click", () => { teamOpen = !teamOpen; renderTeam(); renderAuthBar(); }); b.appendChild(tb); }
     const so = el("button", { class: "btn", type: "button", text: "Sign out" }); so.addEventListener("click", () => { sb.auth.signOut(); }); b.appendChild(so);
   }
+  const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a10.6 10.6 0 0 0 5.4-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  // A password box with an eye button that shows or hides what was typed.
+  function pwField(label: string, attrs: Record<string, string>) {
+    const input = el("input", { type: "password", required: "required", ...attrs });
+    const eye = el("button", { class: "eye", type: "button", "aria-label": "Show password", "aria-pressed": "false" });
+    eye.innerHTML = EYE;
+    eye.addEventListener("click", () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      eye.innerHTML = show ? EYE_OFF : EYE;
+      eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      eye.setAttribute("aria-pressed", show ? "true" : "false");
+      input.focus();
+    });
+    return { input, field: el("label", { class: "fld" }, [label, el("span", { class: "pwwrap" }, [input, eye])]) };
+  }
+  function closeLogin() { if (loginMode === "recover") return; loginMode = ""; renderLogin(); renderAuthBar(); }
+  const onLoginKey = (e: KeyboardEvent) => { if (e.key === "Escape" && loginMode) closeLogin(); };
+
   function renderLogin(msg?: string, kind?: "err" | "ok") {
     const box = $("login");
     if (!sb || !loginMode) { box.hidden = true; box.textContent = ""; return; }
     box.hidden = false; box.textContent = "";
-    const w = el("div", { class: "pad authbox" });
+    const w = el("div", { class: "pad authbox panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "login-h" });
+    if (loginMode === "login") {
+      const x = el("button", { class: "closex", type: "button", "aria-label": "Close", text: "×" });
+      x.addEventListener("click", closeLogin); w.appendChild(x);
+    }
+    box.onclick = (e: MouseEvent) => { if (e.target === box) closeLogin(); };
     const m = el("div", { class: "authmsg" + (kind ? " " + kind : ""), role: "status", text: msg || "" });
     const say = (text: string, k?: "err" | "ok") => { m.className = "authmsg" + (k ? " " + k : ""); m.textContent = text; };
     if (loginMode === "login") {
       w.appendChild(el("h2", { class: "sec-h", id: "login-h", text: "Team sign in" }));
       w.appendChild(el("p", { class: "sub", text: "For Village, the editors, the poster and SBM. Everyone else sees the calendar only." }));
       const em = el("input", { type: "email", autocomplete: "username", required: "required" });
-      const pw = el("input", { type: "password", autocomplete: "current-password", required: "required" });
+      const pwf = pwField("Password", { autocomplete: "current-password" }), pw = pwf.input;
       const go = el("button", { class: "btn prim", type: "submit", text: "Sign in" });
       const cancel = el("button", { class: "btn", type: "button", text: "Cancel" });
       const forgot = el("button", { class: "linkbtn", type: "button", text: "Forgot password?" });
-      const f = el("form", null, [el("label", { class: "fld" }, ["Email", em]), el("label", { class: "fld" }, ["Password", pw]), el("div", { class: "row" }, [go, cancel, forgot]), m]);
+      const f = el("form", null, [el("label", { class: "fld" }, ["Email", em]), pwf.field, el("div", { class: "row" }, [go, cancel, forgot]), m]);
       f.addEventListener("submit", (e: Event) => {
         e.preventDefault(); say("Signing in…"); go.disabled = true;
         sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value }).then(({ error }) => {
@@ -996,10 +1040,10 @@ export function startTracker(): () => void {
       w.appendChild(f); box.appendChild(w); em.focus();
     } else {
       w.appendChild(el("h2", { class: "sec-h", id: "login-h", text: "Set a new password" }));
-      const p1 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "6" });
-      const p2 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "6" });
+      const f1 = pwField("New password (at least 6 characters)", { autocomplete: "new-password", minlength: "6" }), p1 = f1.input;
+      const f2 = pwField("Type it again", { autocomplete: "new-password", minlength: "6" }), p2 = f2.input;
       const go = el("button", { class: "btn prim", type: "submit", text: "Save password" });
-      const f = el("form", null, [el("label", { class: "fld" }, ["New password (at least 6 characters)", p1]), el("label", { class: "fld" }, ["Type it again", p2]), el("div", { class: "row" }, [go]), m]);
+      const f = el("form", null, [f1.field, f2.field, el("div", { class: "row" }, [go]), m]);
       f.addEventListener("submit", (e: Event) => {
         e.preventDefault();
         if (p1.value.length < 6) { say("Use at least 6 characters.", "err"); return; }
@@ -1107,6 +1151,7 @@ export function startTracker(): () => void {
   layout(); renderAll(true);
   document.addEventListener("focusout", onFocusOut);
   document.addEventListener("visibilitychange", onVisible);
+  document.addEventListener("keydown", onLoginKey);
   let authSub: { unsubscribe: () => void } | null = null;
   if (!configured || !sb) {
     setStatus("The site isn't set up yet: the Supabase settings are missing.");
@@ -1128,6 +1173,7 @@ export function startTracker(): () => void {
     disposed = true;
     document.removeEventListener("focusout", onFocusOut);
     document.removeEventListener("visibilitychange", onVisible);
+    document.removeEventListener("keydown", onLoginKey);
     clearInterval(pollTimer); clearTimeout(toastTimer);
     Object.keys(reloadTimers).forEach((k) => clearTimeout(reloadTimers[k]));
     if (authSub) authSub.unsubscribe();

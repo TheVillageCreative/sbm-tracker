@@ -21,7 +21,7 @@ export default function Page() {
           <div id="status" role="status">Loading the tracker…</div>
         </header>
 
-        <section id="login" className="panel" hidden aria-labelledby="login-h" />
+        <div id="login" className="modal" hidden />
         <section id="team" className="panel" hidden aria-labelledby="team-h" />
 
         <section id="tiles" aria-label="Summary" hidden />
