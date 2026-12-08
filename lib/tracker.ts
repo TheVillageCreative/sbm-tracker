@@ -155,6 +155,12 @@ export function startTracker(): () => void {
     });
     return (cache.nums = m);
   }
+  function neededForTarget(v: Item): Item | null {
+    if (typeOf(v) !== "asset" || !v.neededFor) return null;
+    const rs = videos.filter((x) => x.series === v.series && isReel(x) && x.postDate).sort((a, b) => a.postDate.localeCompare(b.postDate));
+    if (!rs.length) return null;
+    return v.neededFor === "last" ? rs[rs.length - 1] : rs[0];
+  }
   function nameOf(v: Item) { const s = seriesOf(v.series), sh = s ? s.short : v.series, t = typeOf(v); if (t === "asset") return v.title || "Untitled asset"; return t === "intro" ? sh + " intro" : sh + " " + (numbering()[v.id] || ""); }
 
   // ---- boost lifecycle ----
@@ -204,7 +210,8 @@ export function startTracker(): () => void {
     const msg: string[] = [];
     if (v.postDate && isNoPost(v.postDate)) msg.push("Nobody posts on " + fmt(v.postDate) + ". Move it to another day.");
     if (v.postDate && pauseApplies(v, v.postDate)) msg.push("This posts during the pause (" + pauseText() + ").");
-    const due = effDue(v);
+    const due = effDue(v), nft = neededForTarget(v);
+    if (nft && due && !isApproved(v) && due >= nft.postDate) msg.push("It's due on or after " + nameOf(nft) + " posts (" + fmt(nft.postDate) + "). Move the due date earlier.");
     if (v.postDate && due && !isApproved(v) && v.postDate <= due) msg.push("It posts on or before its edit deadline (" + fmt(due) + "). Give the editor at least a day before posting.");
     if (!isBoosted(v) || !boostOpen(v)) return msg.join(" ");
     const st = pd(effStart(v)), days = num(v.boostDays);
@@ -346,7 +353,7 @@ export function startTracker(): () => void {
         const v = videos.find((x) => x.id === pinId);
         const msgs: string[] = [];
         if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " moved to " + fmtShort(v.postDate) + " to keep a free day after the post before it.");
-        if (others > 0) msgs.push(others + (others === 1 ? " later post moved" : " later posts moved") + " to keep a free day between posts.");
+        if (others > 0) msgs.push(others + (others === 1 ? " other item moved" : " other items moved") + " to keep posts a day apart and assets ready in time.");
         if (msgs.length) toast(msgs.join(" "));
       });
     });
@@ -404,14 +411,14 @@ export function startTracker(): () => void {
     const date = type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : type === "asset" ? "" : ymd(addDays(pd(last), 2));
     const id = sid + "-" + Date.now().toString(36);
     const d = {
-      id, series: sid, type, title: type === "asset" ? "New asset" : "", postDate: date, editDue: "", dateTBC: false,
+      id, series: sid, type, title: type === "asset" ? "New asset" : "", postDate: date, editDue: "", dateTBC: false, neededFor: type === "asset" ? "first" : "",
       postedOn: type === "reel" ? s.postOn : type === "intro" ? ["Ajuma's page"] : [], boostedOn: type === "reel" ? s.boostOn : "",
       collab: type === "reel" ? s.collab : "", stage: "Editing", waiting: "Editor", approvals: {},
       boostStart: "", boostDays: type === "reel" ? s.days : 0, notes: "",
     };
     Promise.resolve(sb.from("items").insert(itemToRow(d))).then((res) => {
       if (res.error) { toast(friendly(res.error)); reloadOne("items"); return; }
-      if (date) reflow(id); else reloadOne("items");
+      reflow(id);
     });
   }
   function removeItem(id: string) {
@@ -457,7 +464,7 @@ export function startTracker(): () => void {
     list.forEach((v) => {
       const ds = dueStatus(v)!, m = missing(v);
       const t = el("span", { class: "t" }, [sdot(v.series), el("span", { text: nameOf(v) }), pill(v.stage || "Editing")]);
-      if (v.dateTBC) t.appendChild(el("span", { class: "tag tbc", text: "Date to confirm" }));
+      if (v.dateTBC) t.appendChild(el("span", { class: "tag tent", text: "Tentative" }));
       const w = rank(v.stage) === 1 && m.length ? "Waiting on " + m.join(" and ") : (v.waiting && v.waiting !== "Nobody" ? "Waiting on " + v.waiting : "Nobody blocking");
       box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(effDue(v)) }), t, el("span", { class: ds.c, text: ds.t }), el("span", { class: "w", text: w })]));
     });
@@ -763,13 +770,24 @@ export function startTracker(): () => void {
         g.appendChild(el("div", { class: "fld" }, [pl, el("label", { class: "keep" }, [kc, "Keep this date"])]));
       } else g.appendChild(pl);
     }
-    const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => hold(v, { editDue: val, dateTBC: false }) });
+    const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => hold(v, { editDue: val }) });
     if (!v.editDue && effDue(v)) dueIn.value = effDue(v);
     const ds = dueStatus(v), dueExtra = el("span", { class: "hint " + (ds ? ds.c : "t-muted"), text: ds ? ds.t : "No deadline" });
     const dueLab = lab("Edit due", dueIn, dueExtra);
     if (!v.editDue && effDue(v)) dueLab.appendChild(el("span", { class: "hint t-muted", text: "From the series date" }));
-    if (v.dateTBC) dueLab.appendChild(el("span", null, [el("span", { class: "tag tbc", text: "Date to confirm" })]));
-    g.appendChild(dueLab);
+    const nf = neededForTarget(v);
+    if (nf) dueLab.appendChild(el("span", { class: "hint t-muted", text: "Needed before " + nameOf(nf) + " (" + fmtShort(nf.postDate) + ")" }));
+    const tc = el("input", { type: "checkbox" }); tc.checked = !!v.dateTBC; tc.disabled = !isAdmin();
+    tc.setAttribute("aria-label", "Edit due date is tentative for " + nameOf(v));
+    tc.addEventListener("change", () => hold(v, { dateTBC: tc.checked }));
+    const tentBox = el("label", { class: "keep" }, [tc, "Tentative"]);
+    g.appendChild(isAdmin() || v.dateTBC ? el("div", { class: "fld" }, [dueLab, tentBox]) : dueLab);
+    if (typeOf(v) === "asset") {
+      const ns = el("select"); [["", "Not linked"], ["first", "First reel of the series"], ["last", "Last reel of the series"]].forEach((o) => ns.appendChild(el("option", { value: o[0], text: o[1] })));
+      ns.value = v.neededFor || ""; ns.disabled = !isAdmin(); ns.setAttribute("aria-label", "Needed before, for " + nameOf(v));
+      ns.addEventListener("change", () => hold(v, { neededFor: ns.value }));
+      g.appendChild(lab("Needed before", ns));
+    }
     const st = el("select", { class: "stagesel" });
     const cur = v.stage || "Editing";
     let stages = stagesFor(v).slice();

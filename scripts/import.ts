@@ -37,6 +37,15 @@ async function main() {
   }
 
   const sb = createClient(PROJECTS[target], key!, { auth: { persistSession: false } });
+
+  // Once LIVE is in use, refuse to wipe it unless asked very explicitly.
+  if (target === "live") {
+    const { count, error } = await sb.from("items").select("id", { count: "exact", head: true });
+    if (error) fail("couldn't check LIVE: " + error.message);
+    if ((count || 0) > 0 && !process.argv.includes("--replace-live-data")) {
+      fail(`LIVE already has ${count} items, so the import won't run there. It would replace the team's real work.\n  If you really mean to wipe LIVE and start again, add --replace-live-data.`);
+    }
+  }
   const step = async (label: string, p: PromiseLike<{ error: any }>) => {
     const { error } = await p;
     if (error) fail(label + ": " + error.message);
@@ -49,7 +58,7 @@ async function main() {
 
   const rows = items.map((v) => ({
     id: v.id, series: v.series, type: v.type === "video" ? "reel" : v.type || "reel", title: v.title || "",
-    post_date: orNull(v.postDate), edit_due: orNull(v.editDue), date_tbc: !!v.dateTBC, date_locked: !!v.dateLocked,
+    post_date: orNull(v.postDate), edit_due: orNull(v.editDue), date_tbc: !!v.dateTBC, date_locked: !!v.dateLocked, needed_for: v.neededFor || "",
     posted_on: v.postedOn || [], boosted_on: v.boostedOn || "", collab: v.collab || "",
     stage: v.stage || "Editing", waiting: v.waiting || "Editor", approvals: v.approvals || {},
     boost_start: orNull(v.boostStart), boost_days: +v.boostDays || 0, notes: v.notes || "",

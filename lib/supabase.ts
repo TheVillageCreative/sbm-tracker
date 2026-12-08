@@ -29,6 +29,7 @@ export type Item = {
   editDue: string;
   dateTBC: boolean;
   dateLocked: boolean;
+  neededFor: string;
   postedOn: string[];
   boostedOn: string;
   collab: string;
@@ -48,7 +49,7 @@ export type Item = {
 
 const ITEM_COLS: Record<string, string> = {
   id: "id", series: "series", type: "type", title: "title",
-  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc", dateLocked: "date_locked",
+  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc", dateLocked: "date_locked", neededFor: "needed_for",
   postedOn: "posted_on", boostedOn: "boosted_on", collab: "collab",
   stage: "stage", waiting: "waiting", approvals: "approvals",
   boostStart: "boost_start", boostDays: "boost_days", notes: "notes", changedAt: "changed_at",
