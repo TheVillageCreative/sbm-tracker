@@ -14,12 +14,16 @@
   "seriesDue": {
    "digital": "2026-12-23"
   },
-  "pause": [
-   "2026-12-24",
-   "2027-01-02"
-  ],
+  "pause": [],
   "pauseExempt": [
    "money"
+  ],
+  "noPostDays": [
+   "2026-12-25",
+   "2026-12-26",
+   "2026-12-31",
+   "2027-01-01",
+   "2027-01-02"
   ]
  },
  "owner": {
@@ -51,7 +55,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Posted",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "zeal-1",
@@ -78,7 +83,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Boost runs 8-10 Dec",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "zeal-2",
@@ -102,7 +108,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Ready for review today",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "zeal-3",
@@ -126,7 +133,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Ready for review Wed 9 Dec",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "zeal-4",
@@ -150,7 +158,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Ready for review Wed 9 Dec",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "zeal-5",
@@ -174,7 +183,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-intro",
@@ -198,7 +208,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-1",
@@ -222,7 +233,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-2",
@@ -246,7 +258,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-3",
@@ -270,14 +283,15 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-4",
    "series": "visits",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-23",
+   "postDate": "2026-12-27",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -294,7 +308,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Last bank visit reel. Ends with the Asante SBM credit.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-endcredit-asset",
@@ -316,7 +331,8 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Goes at the end of every bank visit reel. Needed before Bank visit 1 on 17 Dec.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "visits-asante-asset",
@@ -337,15 +353,16 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Special thank-you credit to SBM, only in Bank visit 4 (23 Dec). Separate from the end credit.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "notes": "Special thank-you credit to SBM, only in Bank visit 4 (27 Dec). Separate from the end credit.",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-1",
    "series": "money",
    "type": "reel",
    "title": "",
-   "postDate": "2026-12-25",
+   "postDate": "2026-12-23",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -362,34 +379,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": true
   },
   {
    "id": "money-2",
-   "series": "money",
-   "type": "reel",
-   "title": "",
-   "postDate": "2026-12-27",
-   "editDue": "",
-   "dateTBC": false,
-   "postedOn": [
-    "Ajuma's page"
-   ],
-   "boostedOn": "Ajuma's page",
-   "collab": "SBM",
-   "stage": "Editing",
-   "waiting": "Editor",
-   "approvals": {},
-   "boostStart": "",
-   "boostDays": 2,
-   "spentIG": 0,
-   "spentTT": 0,
-   "spendNote": "",
-   "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
-  },
-  {
-   "id": "money-3",
    "series": "money",
    "type": "reel",
    "title": "",
@@ -410,14 +404,40 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
+  },
+  {
+   "id": "money-3",
+   "series": "money",
+   "type": "reel",
+   "title": "",
+   "postDate": "2027-01-03",
+   "editDue": "",
+   "dateTBC": false,
+   "postedOn": [
+    "Ajuma's page"
+   ],
+   "boostedOn": "Ajuma's page",
+   "collab": "SBM",
+   "stage": "Editing",
+   "waiting": "Editor",
+   "approvals": {},
+   "boostStart": "",
+   "boostDays": 2,
+   "spentIG": 0,
+   "spentTT": 0,
+   "spendNote": "",
+   "notes": "",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-4",
    "series": "money",
    "type": "reel",
    "title": "",
-   "postDate": "2027-01-13",
+   "postDate": "2027-01-15",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -434,14 +454,15 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-5",
    "series": "money",
    "type": "reel",
    "title": "",
-   "postDate": "2027-01-19",
+   "postDate": "2027-01-21",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -458,34 +479,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-6",
-   "series": "money",
-   "type": "reel",
-   "title": "",
-   "postDate": "2027-01-25",
-   "editDue": "",
-   "dateTBC": false,
-   "postedOn": [
-    "Ajuma's page"
-   ],
-   "boostedOn": "Ajuma's page",
-   "collab": "SBM",
-   "stage": "Editing",
-   "waiting": "Editor",
-   "approvals": {},
-   "boostStart": "",
-   "boostDays": 2,
-   "spentIG": 0,
-   "spentTT": 0,
-   "spendNote": "",
-   "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
-  },
-  {
-   "id": "money-7",
    "series": "money",
    "type": "reel",
    "title": "",
@@ -506,10 +504,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
-   "id": "money-8",
+   "id": "money-7",
    "series": "money",
    "type": "reel",
    "title": "",
@@ -530,7 +529,33 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
+  },
+  {
+   "id": "money-8",
+   "series": "money",
+   "type": "reel",
+   "title": "",
+   "postDate": "2027-01-31",
+   "editDue": "",
+   "dateTBC": false,
+   "postedOn": [
+    "Ajuma's page"
+   ],
+   "boostedOn": "Ajuma's page",
+   "collab": "SBM",
+   "stage": "Editing",
+   "waiting": "Editor",
+   "approvals": {},
+   "boostStart": "",
+   "boostDays": 2,
+   "spentIG": 0,
+   "spentTT": 0,
+   "spendNote": "",
+   "notes": "",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-intro-asset",
@@ -551,8 +576,9 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 25 Dec.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 23 Dec.",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "money-outro-asset",
@@ -573,15 +599,16 @@
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
-   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 25 Dec.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "notes": "Goes inside every Money Model reel. Needed before Money Model 1 on 23 Dec.",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "jua-intro",
    "series": "jua",
    "type": "intro",
    "title": "",
-   "postDate": "2027-01-03",
+   "postDate": "2027-01-05",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -598,34 +625,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "jua-1",
-   "series": "jua",
-   "type": "reel",
-   "title": "",
-   "postDate": "2027-01-03",
-   "editDue": "",
-   "dateTBC": false,
-   "postedOn": [
-    "Ajuma's page"
-   ],
-   "boostedOn": "Ajuma's page",
-   "collab": "Jua by Agar",
-   "stage": "Editing",
-   "waiting": "Editor",
-   "approvals": {},
-   "boostStart": "",
-   "boostDays": 3,
-   "spentIG": 0,
-   "spentTT": 0,
-   "spendNote": "",
-   "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
-  },
-  {
-   "id": "jua-2",
    "series": "jua",
    "type": "reel",
    "title": "",
@@ -646,10 +650,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
-   "id": "jua-3",
+   "id": "jua-2",
    "series": "jua",
    "type": "reel",
    "title": "",
@@ -670,10 +675,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
-   "id": "jua-4",
+   "id": "jua-3",
    "series": "jua",
    "type": "reel",
    "title": "",
@@ -694,10 +700,11 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
-   "id": "jua-5",
+   "id": "jua-4",
    "series": "jua",
    "type": "reel",
    "title": "",
@@ -718,7 +725,33 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
+  },
+  {
+   "id": "jua-5",
+   "series": "jua",
+   "type": "reel",
+   "title": "",
+   "postDate": "2027-01-13",
+   "editDue": "",
+   "dateTBC": false,
+   "postedOn": [
+    "Ajuma's page"
+   ],
+   "boostedOn": "Ajuma's page",
+   "collab": "Jua by Agar",
+   "stage": "Editing",
+   "waiting": "Editor",
+   "approvals": {},
+   "boostStart": "",
+   "boostDays": 3,
+   "spentIG": 0,
+   "spentTT": 0,
+   "spendNote": "",
+   "notes": "",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "jua-endcredit-asset",
@@ -740,14 +773,15 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Goes at the end of every Tommaso reel. Needed before the pause, as Tommaso 1 posts on 3 Jan.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "digital-1",
    "series": "digital",
    "type": "reel",
    "title": "",
-   "postDate": "2027-01-15",
+   "postDate": "2027-01-17",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -765,14 +799,15 @@
    "spentTT": 0,
    "spendNote": "",
    "notes": "Carries the onboarding link. Posted on SBM's and Ajuma's pages. Boosted on SBM's page only.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "digital-2",
    "series": "digital",
    "type": "reel",
    "title": "",
-   "postDate": "2027-01-17",
+   "postDate": "2027-01-19",
    "editDue": "",
    "dateTBC": false,
    "postedOn": [
@@ -784,41 +819,17 @@
    "stage": "Editing",
    "waiting": "Editor",
    "approvals": {},
-   "boostStart": "2027-01-23",
+   "boostStart": "2027-01-25",
    "boostDays": 7,
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
    "notes": "Posted on SBM's and Ajuma's pages. Boosted on SBM's page only.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   },
   {
    "id": "digital-3",
-   "series": "digital",
-   "type": "reel",
-   "title": "",
-   "postDate": "2027-01-21",
-   "editDue": "",
-   "dateTBC": false,
-   "postedOn": [
-    "SBM's page",
-    "Ajuma's page"
-   ],
-   "boostedOn": "SBM's page",
-   "collab": "Ajuma",
-   "stage": "Editing",
-   "waiting": "Editor",
-   "approvals": {},
-   "boostStart": "2027-01-30",
-   "boostDays": 7,
-   "spentIG": 0,
-   "spentTT": 0,
-   "spendNote": "",
-   "notes": "Posted on SBM's and Ajuma's pages. Boosted on SBM's page only.",
-   "changedAt": "2026-12-08T08:45:00Z"
-  },
-  {
-   "id": "digital-4",
    "series": "digital",
    "type": "reel",
    "title": "",
@@ -834,13 +845,40 @@
    "stage": "Editing",
    "waiting": "Editor",
    "approvals": {},
-   "boostStart": "2027-02-06",
+   "boostStart": "2027-02-01",
    "boostDays": 7,
    "spentIG": 0,
    "spentTT": 0,
    "spendNote": "",
    "notes": "Posted on SBM's and Ajuma's pages. Boosted on SBM's page only.",
-   "changedAt": "2026-12-08T08:45:00Z"
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
+  },
+  {
+   "id": "digital-4",
+   "series": "digital",
+   "type": "reel",
+   "title": "",
+   "postDate": "2027-01-25",
+   "editDue": "",
+   "dateTBC": false,
+   "postedOn": [
+    "SBM's page",
+    "Ajuma's page"
+   ],
+   "boostedOn": "SBM's page",
+   "collab": "Ajuma",
+   "stage": "Editing",
+   "waiting": "Editor",
+   "approvals": {},
+   "boostStart": "2027-02-08",
+   "boostDays": 7,
+   "spentIG": 0,
+   "spentTT": 0,
+   "spendNote": "",
+   "notes": "Posted on SBM's and Ajuma's pages. Boosted on SBM's page only.",
+   "changedAt": "2026-12-08T08:45:00Z",
+   "dateLocked": false
   }
  ]
 }

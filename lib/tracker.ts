@@ -31,7 +31,7 @@ const SERIES: Series[] = [
   { id: "money", name: "Money Model", short: "Money Model", postOn: ["Ajuma's page"], boostOn: "Ajuma's page", collab: "SBM", days: 2, approvers: ["SBM"], sub: "Posted and boosted on Ajuma's page, credited to SBM. Reels need SBM to approve. The intro and outro are internal assets that go inside every reel. Money Model can post during the pause." },
 ];
 const MONTHS = [{ k: "2026-12", n: "December 2026" }, { k: "2027-01", n: "January 2027" }, { k: "2027-02", n: "February 2027" }];
-const DEFAULTS: Settings = { pool: 240000, ttPct: 40, maxLive: 2, shares: { zeal: 14, visits: 23, jua: 10, digital: 35, money: 18 }, seriesDue: {}, pause: ["2026-12-24", "2027-01-02"], pauseExempt: ["money"], linkLive: false };
+const DEFAULTS: Settings = { pool: 240000, ttPct: 40, maxLive: 2, shares: { zeal: 14, visits: 23, jua: 10, digital: 35, money: 18 }, seriesDue: {}, pause: [], pauseExempt: ["money"], noPostDays: ["2026-12-25", "2026-12-26", "2026-12-31", "2027-01-01", "2027-01-02"], linkLive: false };
 const ROLE_NAME: Record<Role, string> = { superadmin: "Super admin", poster: "Poster", editor: "Editor", sbm: "SBM" };
 const ORDER: Record<string, number> = {}; SERIES.forEach((s, i) => { ORDER[s.id] = i; });
 const TORDER: Record<string, number> = { intro: 0, reel: 1, asset: 2 };
@@ -139,6 +139,8 @@ export function startTracker(): () => void {
   function pauseRange() { const p = S.pause; return Array.isArray(p) && p.length === 2 && p[0] && p[1] ? p : null; }
   function inPause(s: string) { const p = pauseRange(); return !!s && !!p && s >= p[0] && s <= p[1]; }
   function pauseApplies(v: Item, s: string) { return inPause(s) && (S.pauseExempt || []).indexOf(v.series) < 0; }
+  function isNoPost(s: string) { return !!s && (S.noPostDays || []).indexOf(s) >= 0; }
+  function noPostText() { return (S.noPostDays || []).slice().sort().map(fmtShort).join(", "); }
   function pauseText() { const p = pauseRange(); return p ? fmtShort(p[0]) + " to " + fmtShort(p[1]) : ""; }
   function byDate(a: Item, b: Item) { return (TORDER[typeOf(a)] - TORDER[typeOf(b)]) || (a.postDate || "9").localeCompare(b.postDate || "9") || (effDue(a) || "9").localeCompare(effDue(b) || "9") || (a.id > b.id ? 1 : -1); }
   function numbering(): Record<string, number> {
@@ -198,6 +200,7 @@ export function startTracker(): () => void {
   }
   function warnFor(v: Item) {
     const msg: string[] = [];
+    if (v.postDate && isNoPost(v.postDate)) msg.push("Nobody posts on " + fmt(v.postDate) + ". Move it to another day.");
     if (v.postDate && pauseApplies(v, v.postDate)) msg.push("This posts during the pause (" + pauseText() + ").");
     const due = effDue(v);
     if (v.postDate && due && !isApproved(v) && v.postDate <= due) msg.push("It posts on or before its edit deadline (" + fmt(due) + "). Give the editor at least a day before posting.");
@@ -255,7 +258,8 @@ export function startTracker(): () => void {
       if (d.maxLive && isFinite(+d.maxLive)) n.maxLive = +d.maxLive;
       if (d.shares) for (const k in d.shares) n.shares[k] = num(d.shares[k]);
       if (d.seriesDue) for (const j in d.seriesDue) n.seriesDue[j] = String(d.seriesDue[j] || "");
-      if (Array.isArray(d.pause) && d.pause.length === 2) n.pause = d.pause.map(String);
+      if (Array.isArray(d.pause)) n.pause = d.pause.length === 2 ? d.pause.map(String) : [];
+      if (Array.isArray(d.noPostDays)) n.noPostDays = d.noPostDays.map(String);
       if (Array.isArray(d.pauseExempt)) n.pauseExempt = d.pauseExempt.map(String);
       n.linkLive = !!d.linkLive;
     }
@@ -325,6 +329,7 @@ export function startTracker(): () => void {
     Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res) => {
       if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); return; }
       if ("postDate" in obj && obj.postDate) reflow(id, String(obj.postDate));
+      else if ("dateLocked" in obj) reflow(id);
     });
   }
   // Keep one free day between posts: later posts move along (done in the database).
@@ -486,11 +491,11 @@ export function startTracker(): () => void {
   function barState(b: Bar) { const tk = ymd(today()); return tk < b.s ? "planned" : tk <= b.e ? "running" : "ended"; }
   function calSubText() {
     const bars = "Boosts run as bars from start to end: outlined while planned, solid while running, faded once ended.";
-    if (!role) return "Each reel and intro sits on the day it posts, with a dot for its series. Intros have a dashed outline. " + bars + " Striped days are the holiday pause.";
+    if (!role) return "Each reel and intro sits on the day it posts, with a dot for its series. Intros have a dashed outline. " + bars + " Striped days have no posts.";
     let t = "Each reel and intro sits on the day it posts, coloured by its stage, with a dot for its series. Intros have a dashed outline." + (isCrew() ? " Click one to jump to it." : "") + " " + bars;
-    if (isCrew()) t += " Posts keep one free day between them: moving or adding one pushes the later ones along, and each intro posts with its series' first reel.";
+    if (isCrew()) t += " Posts keep one free day between them: moving or adding one pushes the later ones along, around any post marked Keep this date, and each intro posts with its series' first reel.";
     if (isCrew()) t += " At the bottom of a day, ✎ counts edits due that day (red once overdue), and the boost line shows how many boosts are running (orange above the limit).";
-    return t + " Striped days are the pause.";
+    return t + " Striped days have no posts (" + noPostText() + ").";
   }
   function renderCalendar() {
     $("cal-sub").textContent = calSubText();
@@ -515,9 +520,9 @@ export function startTracker(): () => void {
         const rek = ymd(new Date(y, mo, Math.min(days, row * 7 - offset + 7)));
         const weekBars = bars.filter((b) => b.s <= rek && b.e >= rsk);
         const L = weekBars.reduce((mx, b) => Math.max(mx, b.lane + 1), 0);
-        const pz = inPause(key);
+        const np = isNoPost(key), pz = inPause(key) || np;
         const cell = el("div", { class: "cd" + (key === todayKey ? " today" : "") + ((dow === 0 || dow === 6) ? " wk" : "") + (pz ? " pause" : "") });
-        const cn = el("span", { class: "cn", text: String(d) }); if (pz) cn.appendChild(el("i", { text: "pause" }));
+        const cn = el("span", { class: "cn", text: String(d) }); if (pz) cn.appendChild(el("i", { text: np ? "no posts" : "pause" }));
         cell.appendChild(cn);
         if (L) {
           const lanes = el("div", { class: "lanes" });
@@ -674,6 +679,7 @@ export function startTracker(): () => void {
   }
   function lab(text: string, child: Node, extra?: Node | null) { const k: Kid[] = [text, child]; if (extra) k.push(extra); return el("label", { class: "fld" }, k); }
   function setPost(v: Item, val: string) {
+    if (val && isNoPost(val)) { toast("Nobody posts on " + fmt(val) + ". No-post days: " + noPostText() + "."); renderAll(true); return; }
     if (val && pauseApplies(v, val)) { pausePrompt[v.id] = val; renderAll(true); return; }
     applyPost(v, val);
   }
@@ -703,7 +709,14 @@ export function startTracker(): () => void {
       const follows = t === "intro" && videos.some((x) => x.series === v.series && isReel(x) && x.postDate);
       const pi = inputOf(v, "postDate", "date", { label: "Post date", disabled: !canField("postDate", v) || frozen || follows, onchange: (val) => setPost(v, val) });
       const ph = frozen ? "Fixed once the boost starts" : follows ? "Posts with " + (seriesOf(v.series)?.short || "") + " 1" : "";
-      g.appendChild(lab("Post date", pi, ph ? el("span", { class: "hint t-muted", text: ph }) : null));
+      const pl = lab("Post date", pi, ph ? el("span", { class: "hint t-muted", text: ph }) : null);
+      if (!follows) {
+        const kc = el("input", { type: "checkbox" }); kc.checked = !!v.dateLocked;
+        kc.disabled = !canField("postDate", v) || frozen;
+        kc.setAttribute("aria-label", "Keep the post date of " + nameOf(v));
+        kc.addEventListener("change", () => save(v.id, { dateLocked: kc.checked }));
+        g.appendChild(el("div", { class: "fld" }, [pl, el("label", { class: "keep" }, [kc, "Keep this date"])]));
+      } else g.appendChild(pl);
     }
     const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => save(v.id, { editDue: val, dateTBC: false }) });
     if (!v.editDue && effDue(v)) dueIn.value = effDue(v);

@@ -28,6 +28,7 @@ export type Item = {
   postDate: string;
   editDue: string;
   dateTBC: boolean;
+  dateLocked: boolean;
   postedOn: string[];
   boostedOn: string;
   collab: string;
@@ -47,13 +48,13 @@ export type Item = {
 
 const ITEM_COLS: Record<string, string> = {
   id: "id", series: "series", type: "type", title: "title",
-  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc",
+  postDate: "post_date", editDue: "edit_due", dateTBC: "date_tbc", dateLocked: "date_locked",
   postedOn: "posted_on", boostedOn: "boosted_on", collab: "collab",
   stage: "stage", waiting: "waiting", approvals: "approvals",
   boostStart: "boost_start", boostDays: "boost_days", notes: "notes", changedAt: "changed_at",
 };
 const DATE_KEYS: Record<string, true> = { postDate: true, editDue: true, boostStart: true };
-const EMPTY: Record<string, unknown> = { postedOn: [], approvals: {}, boostDays: 0, dateTBC: false };
+const EMPTY: Record<string, unknown> = { postedOn: [], approvals: {}, boostDays: 0, dateTBC: false, dateLocked: false };
 
 export function itemToRow(obj: Record<string, unknown>): Record<string, unknown> {
   const r: Record<string, unknown> = {};
@@ -86,6 +87,7 @@ export type Settings = {
   seriesDue: Record<string, string>;
   pause: string[];
   pauseExempt: string[];
+  noPostDays: string[];
   linkLive: boolean;
 };
 
@@ -93,7 +95,7 @@ export function rowToSettings(r: Record<string, any> | null): Partial<Settings> 
   if (!r) return null;
   return {
     pool: r.pool, ttPct: r.tt_pct, maxLive: r.max_live, shares: r.shares, seriesDue: r.series_due,
-    pause: r.pause, pauseExempt: r.pause_exempt, linkLive: r.link_live,
+    pause: r.pause, pauseExempt: r.pause_exempt, noPostDays: r.no_post_days, linkLive: r.link_live,
   };
 }
 

@@ -49,7 +49,7 @@ async function main() {
 
   const rows = items.map((v) => ({
     id: v.id, series: v.series, type: v.type === "video" ? "reel" : v.type || "reel", title: v.title || "",
-    post_date: orNull(v.postDate), edit_due: orNull(v.editDue), date_tbc: !!v.dateTBC,
+    post_date: orNull(v.postDate), edit_due: orNull(v.editDue), date_tbc: !!v.dateTBC, date_locked: !!v.dateLocked,
     posted_on: v.postedOn || [], boosted_on: v.boostedOn || "", collab: v.collab || "",
     stage: v.stage || "Editing", waiting: v.waiting || "Editor", approvals: v.approvals || {},
     boost_start: orNull(v.boostStart), boost_days: +v.boostDays || 0, notes: v.notes || "",
@@ -71,7 +71,7 @@ async function main() {
   await step("saved settings", sb.from("settings").upsert({
     id: 1, pool: s.pool ?? 240000, tt_pct: s.ttPct ?? 40, max_live: s.maxLive ?? 2,
     shares: s.shares || {}, series_due: s.seriesDue || {},
-    pause: s.pause || ["2026-12-24", "2027-01-02"], pause_exempt: s.pauseExempt || [],
+    pause: s.pause || [], pause_exempt: s.pauseExempt || [], no_post_days: s.noPostDays || [],
     link_live: !!(data.owner && data.owner.linkLive), changed_at: new Date().toISOString(),
   }));
 

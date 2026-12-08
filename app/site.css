@@ -47,3 +47,5 @@
 .ttable select{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 7px}
 .addrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .addrow .fld input{width:260px}
+.fld .keep{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ink);cursor:pointer;padding-top:2px}
+.fld .keep input{width:15px;height:15px;margin:0;accent-color:var(--accent)}
