@@ -101,3 +101,12 @@
 .donebar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:flex-end;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--panel);position:sticky;bottom:12px;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.12)}
 .donebar span{margin-right:auto;font-size:13px;font-weight:600}
 .tag.tent{color:var(--muted);border:1px dashed var(--muted);font-weight:600}
+
+/* reels vs assets inside each series */
+.subhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:12px 16px 10px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--s) 6%,var(--panel))}
+.subhead b{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--s)}
+.subhead span{font-size:12.5px;color:var(--muted)}
+.subhead.asset{border-top:2px dashed var(--line);background:repeating-linear-gradient(135deg,transparent 0 10px,color-mix(in srgb,var(--line) 25%,transparent) 10px 20px)}
+.subhead.asset b{color:var(--muted)}
+.items .subhead:first-child{border-top:0}
+.ihead .ty.asset{color:var(--muted);border-color:var(--muted);border-style:dashed}

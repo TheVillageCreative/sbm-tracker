@@ -119,7 +119,6 @@ export function startTracker(): () => void {
   let loaded = false, pending = false;
   let confirming: Record<string, boolean> = {}, unlocking: Record<string, boolean> = {};
   let pausePrompt: Record<string, string> = {};
-  let drafts: Record<string, { ig: string; tt: string; note: string }> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
   let cache: any = {};
@@ -387,21 +386,12 @@ export function startTracker(): () => void {
       if (res.error || !res.data || !res.data.length) toast(friendly(res.error)); reloadOne("locks");
     });
   }
-  function draftOf(v: Item) {
-    if (!drafts[v.id]) drafts[v.id] = {
-      ig: v.submittedAt || v.spentIG ? String(v.spentIG) : "",
-      tt: v.submittedAt || v.spentTT ? String(v.spentTT) : "",
-      note: v.spendNote || "",
-    };
-    return drafts[v.id];
-  }
-  function submitSpend(v: Item) {
+  function submitSpend(v: Item, ig: number, tt: number, note: string) {
     if (!sb) return;
-    const d = draftOf(v), ig = d.ig === "" ? 0 : +d.ig, tt = d.tt === "" ? 0 : +d.tt;
     if (!isFinite(ig) || !isFinite(tt) || ig < 0 || tt < 0) { toast("Enter the amounts spent as numbers of 0 or more."); return; }
-    Promise.resolve(sb.from("spend").upsert({ item_id: v.id, spent_ig: ig, spent_tt: tt, spend_note: d.note, submitted_at: new Date().toISOString() }).select("item_id")).then((res) => {
-      if (res.error || !res.data || !res.data.length) { toast(friendly(res.error)); return; }
-      delete drafts[v.id]; toast("Spend submitted for " + nameOf(v) + "."); reloadOne("spend");
+    Promise.resolve(sb.from("spend").upsert({ item_id: v.id, spent_ig: ig, spent_tt: tt, spend_note: note, submitted_at: new Date().toISOString() }).select("item_id")).then((res) => {
+      if (res.error || !res.data || !res.data.length) { toast(friendly(res.error)); reloadOne("spend"); return; }
+      toast("Spend submitted for " + nameOf(v) + ". A super admin can now lock it."); reloadOne("spend");
     });
   }
   function addItem(sid: string, type: string) {
@@ -464,6 +454,7 @@ export function startTracker(): () => void {
     list.forEach((v) => {
       const ds = dueStatus(v)!, m = missing(v);
       const t = el("span", { class: "t" }, [sdot(v.series), el("span", { text: nameOf(v) }), pill(v.stage || "Editing")]);
+      if (typeOf(v) === "asset") t.appendChild(el("span", { class: "tag tent", text: "Asset" }));
       if (v.dateTBC) t.appendChild(el("span", { class: "tag tent", text: "Tentative" }));
       const w = rank(v.stage) === 1 && m.length ? "Waiting on " + m.join(" and ") : (v.waiting && v.waiting !== "Nobody" ? "Waiting on " + v.waiting : "Nobody blocking");
       box.appendChild(el("div", { class: "nrow" }, [el("span", { class: "d", text: fmtShort(effDue(v)) }), t, el("span", { class: ds.c, text: ds.t }), el("span", { class: "w", text: w })]));
@@ -706,10 +697,18 @@ export function startTracker(): () => void {
     if (bar) bar.hidden = !on;
     if (card) card.classList.toggle("dirty", on);
   }
+  const SPEND_KEYS = ["spentIG", "spentTT", "spendNote"];
   function doneItem(id: string) {
     const h = held[id]; if (!h) return;
+    const orig = videos.find((x) => x.id === id);
+    const itemPart: Record<string, unknown> = {}; let spendTouched = false;
+    for (const k in h) { if (SPEND_KEYS.indexOf(k) >= 0) spendTouched = true; else itemPart[k] = h[k]; }
     delete held[id];
-    save(id, h);
+    if (Object.keys(itemPart).length) save(id, itemPart);
+    if (spendTouched && orig) {
+      const v = { ...orig, ...h } as Item;
+      submitSpend(v, num(v.spentIG), num(v.spentTT), String(v.spendNote || ""));
+    }
     renderAll(true);
   }
   function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; renderAll(true); }
@@ -860,28 +859,28 @@ export function startTracker(): () => void {
       g.appendChild(el("div", { class: "fld" }, ["Instagram per day", el("span", { class: "val", text: kes(p.ig) })]));
       g.appendChild(el("div", { class: "fld" }, ["TikTok per day", el("span", { class: "val", text: mixText(p.mix.items) + " · " + kes(p.tt) })]));
       const canS = (isAdmin() || isPoster()) && (st === "awaiting" || st === "submitted");
-      const d = canS ? draftOf(v) : null;
-      const mk = (key: "ig" | "tt", label: string, cur: number) => {
+      const mk = (key: "spentIG" | "spentTT", label: string) => {
         const i = el("input", { type: "number", min: "0", step: "any" });
-        i.value = d ? d[key] : (v.submittedAt || cur ? String(cur) : ""); i.disabled = !canS;
+        const cur = num(v[key]);
+        i.value = v.submittedAt || cur || held[v.id]?.[key] !== undefined ? String(cur) : ""; i.disabled = !canS;
         i.setAttribute("aria-label", label + " for " + nameOf(v));
-        i.addEventListener("input", () => { if (d) d[key] = i.value; });
+        i.addEventListener("change", () => { const o: Record<string, unknown> = {}; o[key] = i.value === "" ? 0 : +i.value; hold(v, o); });
         return i;
       };
       const opens = st === "planned" || st === "running" ? "Opens " + fmtShort(ymd(addDays(pd(boostEnd(v)), 1))) + ", the day after the boost ends" : "";
-      g.appendChild(lab("Spent on Instagram", mk("ig", "Spent on Instagram", v.spentIG), opens ? el("span", { class: "hint t-muted", text: opens }) : null));
-      g.appendChild(lab("Spent on TikTok", mk("tt", "Spent on TikTok", v.spentTT)));
+      g.appendChild(lab("Spent on Instagram", mk("spentIG", "Spent on Instagram"), opens ? el("span", { class: "hint t-muted", text: opens }) : null));
+      g.appendChild(lab("Spent on TikTok", mk("spentTT", "Spent on TikTok")));
       const ss = spendStatus(v, p);
       g.appendChild(el("div", { class: "fld" }, ["Spent in total", el("span", { class: "val " + ss.c, text: ss.t })]));
-      const note = el("input", { type: "text" }); note.value = d ? d.note : v.spendNote; note.disabled = !canS;
+      const note = el("input", { type: "text" }); note.value = v.spendNote || ""; note.disabled = !canS;
       note.setAttribute("aria-label", "Spend note for " + nameOf(v));
-      note.addEventListener("input", () => { if (d) d.note = note.value; });
+      note.addEventListener("change", () => hold(v, { spendNote: note.value }));
       g.appendChild(el("div", { class: "wide" }, [lab("Spend note", note)]));
       if (canS || v.submittedAt) {
-        const row = el("div", { class: "wide lockrow" });
-        if (canS) { const sb2 = el("button", { class: "btn prim", type: "button", text: st === "submitted" ? "Update spend" : "Submit spend" }); sb2.addEventListener("click", () => submitSpend(v)); row.appendChild(sb2); }
-        if (v.submittedAt) row.appendChild(el("span", { class: "hint t-muted", text: "Submitted " + fmtStamp(v.submittedAt) }));
-        g.appendChild(row);
+        const tip = canS && st === "awaiting" ? "The boost has ended. Enter what was spent, then press Done to send it to a super admin to lock."
+          : canS ? "Spend submitted " + fmtStamp(v.submittedAt || "") + ". You can still correct it and press Done until it's locked."
+          : "Spend submitted " + fmtStamp(v.submittedAt || "") + ".";
+        g.appendChild(el("div", { class: "wide hint t-muted", text: tip }));
       }
     }
     h.appendChild(g);
@@ -910,7 +909,7 @@ export function startTracker(): () => void {
     const t = typeOf(v), st = boostState(v);
     const attn = ((isAdmin() || isPoster()) && st === "awaiting") || (isAdmin() && st === "submitted");
     const box = el("div", { class: "item" + (t === "asset" ? " asset" : "") + (attn ? " attn" : ""), id: "row-" + v.id });
-    const head = el("div", { class: "ihead" }, [el("span", { class: "nm", text: nameOf(v) }), el("span", { class: "ty", text: t === "reel" ? "Reel" : t === "intro" ? "Intro" : "Asset" }), pill(v.stage || "Editing")]);
+    const head = el("div", { class: "ihead" }, [el("span", { class: "nm", text: nameOf(v) }), el("span", { class: "ty" + (t === "asset" ? " asset" : ""), text: t === "reel" ? "Reel" : t === "intro" ? "Intro" : "Asset · internal" }), pill(v.stage || "Editing")]);
     if (v.changedAt) head.appendChild(el("span", { class: "chg", text: "Changed " + fmtStamp(v.changedAt) }));
     box.appendChild(head);
     if (t !== "asset") {
@@ -977,7 +976,15 @@ export function startTracker(): () => void {
         lb.appendChild(lbx); g.appendChild(lb);
       }
       const list = el("div", { class: "items" });
-      mine.forEach((v) => list.appendChild(itemBlock(v)));
+      const posts = mine.filter((v) => typeOf(v) !== "asset"), assetsOnly = mine.filter((v) => typeOf(v) === "asset");
+      if (posts.length) {
+        list.appendChild(el("div", { class: "subhead" }, [el("b", { text: "Reels" + (intros ? " and intro" : "") }), el("span", { text: "Posted on social. " + reels + (reels === 1 ? " reel" : " reels") + (intros ? " + intro" : "") }) ]));
+        posts.forEach((v) => list.appendChild(itemBlock(v)));
+      }
+      if (assetsOnly.length) {
+        list.appendChild(el("div", { class: "subhead asset" }, [el("b", { text: "Assets" }), el("span", { text: "Internal pieces that go inside the reels. Never posted on their own. Approved by Village." })]));
+        assetsOnly.forEach((v) => list.appendChild(itemBlock(v)));
+      }
       if (!mine.length) list.appendChild(el("div", { class: "item empty", text: "Nothing here yet." }));
       g.appendChild(list); root.appendChild(g);
     });
@@ -1174,7 +1181,7 @@ export function startTracker(): () => void {
   }
   function afterRole() {
     if (disposed) return;
-    loaded = false; drafts = {}; held = {}; confirming = {}; unlocking = {}; pausePrompt = {};
+    loaded = false; held = {}; confirming = {}; unlocking = {}; pausePrompt = {};
     if (!isAdmin()) teamOpen = false;
     layout(); renderAuthBar(); renderTeam(); setStatus(); subscribe(); loadAll(); renderAll(true);
   }
