@@ -120,6 +120,8 @@ export function startTracker(): () => void {
   let confirming: Record<string, boolean> = {}, unlocking: Record<string, boolean> = {};
   let pausePrompt: Record<string, string> = {};
   let drafts: Record<string, { ig: string; tt: string; note: string }> = {};
+  // Card edits wait here until the person presses Done.
+  let held: Record<string, Record<string, unknown>> = {};
   let cache: any = {};
   let teamOpen = false;
   let loginMode: "" | "login" | "recover" = "";
@@ -684,6 +686,29 @@ export function startTracker(): () => void {
     if (isPoster()) return f === "postDate" || f === "waiting" || (f === "stage" && rank(v.stage) >= 3);
     return false;
   }
+  function hold(v: Item, o: Record<string, unknown>) {
+    const orig = videos.find((x) => x.id === v.id) as Record<string, any> | undefined;
+    const h = { ...(held[v.id] || {}), ...o };
+    if (orig) for (const k in h) { if (JSON.stringify(h[k] ?? "") === JSON.stringify(orig[k] ?? "")) delete h[k]; }
+    if (Object.keys(h).length) held[v.id] = h; else delete held[v.id];
+    showDone(v.id);
+  }
+  function showDone(id: string) {
+    const bar = document.getElementById("done-" + id), card = document.getElementById("row-" + id);
+    const on = !!held[id];
+    if (bar) bar.hidden = !on;
+    if (card) card.classList.toggle("dirty", on);
+  }
+  function doneItem(id: string) {
+    const h = held[id]; if (!h) return;
+    delete held[id];
+    save(id, h);
+    renderAll(true);
+  }
+  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; renderAll(true); }
+  const viewOf = (v: Item): Item => (held[v.id] ? ({ ...v, ...held[v.id] } as Item) : v);
+  const onLeave = (e: BeforeUnloadEvent) => { if (Object.keys(held).length) { e.preventDefault(); e.returnValue = ""; } };
+
   function inputOf(v: Item, name: keyof Item, type: string, opts: { label?: string; disabled?: boolean; min?: string; onchange?: (val: string) => void }) {
     const i = el("input", { type });
     const val = v[name] as unknown;
@@ -693,7 +718,7 @@ export function startTracker(): () => void {
     if (opts.min) i.min = opts.min;
     i.addEventListener("change", () => {
       if (opts.onchange) { opts.onchange(i.value); return; }
-      const o: Record<string, unknown> = {}; o[name as string] = type === "number" ? (i.value === "" ? 0 : +i.value) : i.value; save(v.id, o);
+      const o: Record<string, unknown> = {}; o[name as string] = type === "number" ? (i.value === "" ? 0 : +i.value) : i.value; hold(v, o);
     });
     return i;
   }
@@ -703,12 +728,12 @@ export function startTracker(): () => void {
     if (val && pauseApplies(v, val)) { pausePrompt[v.id] = val; renderAll(true); return; }
     applyPost(v, val);
   }
-  function applyPost(v: Item, val: string) { const o: Record<string, unknown> = { postDate: val }; if (v.boostStart && val && v.boostStart <= val) o.boostStart = ""; delete pausePrompt[v.id]; save(v.id, o); }
+  function applyPost(v: Item, val: string) { const o: Record<string, unknown> = { postDate: val }; if (v.boostStart && val && v.boostStart <= val) o.boostStart = ""; delete pausePrompt[v.id]; hold(v, o); renderAll(true); }
   function setStage(v: Item, s: string, selEl: any) {
     const why = stageBlock(v, s);
     if (why) { toast(why); selEl.value = v.stage || "Editing"; return; }
     const o: Record<string, unknown> = { stage: s }; if (rank(s) >= 4) o.waiting = "Nobody";
-    save(v.id, o);
+    hold(v, o);
   }
   function tick(v: Item, name: string, on: boolean) {
     if (!isAdmin()) { toast("Only a super admin ticks approvals."); renderAll(true); return; }
@@ -717,7 +742,7 @@ export function startTracker(): () => void {
     if (on && !m.length && rank(v.stage) < 3) { o.stage = "Approved"; o.waiting = "Nobody"; }
     else if (on && m.length && v.waiting === name) o.waiting = m[0];
     if (!on && rank(v.stage) >= 3) { o.stage = isReel(v) ? "Ready for review" : "Internal review"; o.waiting = name; }
-    save(v.id, o);
+    hold(v, o); renderAll(true);
   }
   function editHalf(v: Item) {
     const t = typeOf(v), h = el("div", { class: "half edit" });
@@ -734,11 +759,11 @@ export function startTracker(): () => void {
         const kc = el("input", { type: "checkbox" }); kc.checked = !!v.dateLocked;
         kc.disabled = !canField("postDate", v) || frozen;
         kc.setAttribute("aria-label", "Keep the post date of " + nameOf(v));
-        kc.addEventListener("change", () => save(v.id, { dateLocked: kc.checked }));
+        kc.addEventListener("change", () => hold(v, { dateLocked: kc.checked }));
         g.appendChild(el("div", { class: "fld" }, [pl, el("label", { class: "keep" }, [kc, "Keep this date"])]));
       } else g.appendChild(pl);
     }
-    const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => save(v.id, { editDue: val, dateTBC: false }) });
+    const dueIn = inputOf(v, "editDue", "date", { label: "Edit due", disabled: !canField("editDue", v), onchange: (val) => hold(v, { editDue: val, dateTBC: false }) });
     if (!v.editDue && effDue(v)) dueIn.value = effDue(v);
     const ds = dueStatus(v), dueExtra = el("span", { class: "hint " + (ds ? ds.c : "t-muted"), text: ds ? ds.t : "No deadline" });
     const dueLab = lab("Edit due", dueIn, dueExtra);
@@ -760,7 +785,7 @@ export function startTracker(): () => void {
     const wt = el("select"); WAITING.forEach((o) => wt.appendChild(el("option", { value: o, text: o })));
     wt.value = WAITING.indexOf(v.waiting) >= 0 ? v.waiting : "Editor"; wt.id = v.id + "-waiting"; wt.setAttribute("aria-label", "Waiting on for " + nameOf(v));
     wt.disabled = !canField("waiting", v);
-    wt.addEventListener("change", () => save(v.id, { waiting: wt.value }));
+    wt.addEventListener("change", () => hold(v, { waiting: wt.value }));
     g.appendChild(lab("Waiting on", wt));
     const ticks = el("div", { class: "ticks" }), ap = v.approvals || {}, posted = rank(v.stage) >= 5;
     approversOf(v).forEach((a) => {
@@ -806,7 +831,7 @@ export function startTracker(): () => void {
     bs.setAttribute("aria-label", "Boost start for " + nameOf(v));
     bs.addEventListener("change", () => {
       if (bs.value && v.postDate && bs.value <= v.postDate) { toast("A boost starts the day after posting at the earliest."); bs.value = effStart(v); return; }
-      save(v.id, { boostStart: !bs.value || bs.value === ms ? "" : bs.value });
+      hold(v, { boostStart: !bs.value || bs.value === ms ? "" : bs.value });
     });
     const bhint = !v.postDate ? "Set a post date" : st === "running" ? "Running until " + fmtShort(boostEnd(v)) : !boostOpen(v) ? "Ended " + fmtShort(boostEnd(v)) : (effStart(v) === ms ? "Day after posting" : "Held back");
     g.appendChild(lab("Boost starts", bs, el("span", { class: "hint t-muted", text: bhint })));
@@ -862,7 +887,8 @@ export function startTracker(): () => void {
     }
     return h;
   }
-  function itemBlock(v: Item) {
+  function itemBlock(orig: Item) {
+    const v = viewOf(orig);
     const t = typeOf(v), st = boostState(v);
     const attn = ((isAdmin() || isPoster()) && st === "awaiting") || (isAdmin() && st === "submitted");
     const box = el("div", { class: "item" + (t === "asset" ? " asset" : "") + (attn ? " attn" : ""), id: "row-" + v.id });
@@ -882,6 +908,12 @@ export function startTracker(): () => void {
       box.appendChild(badges);
     }
     box.appendChild(el("div", { class: "halves" }, [editHalf(v), boostHalf(v)]));
+    if (held[v.id]) box.classList.add("dirty");
+    const dn = el("button", { class: "btn prim", type: "button", text: "Done" }); dn.addEventListener("click", () => doneItem(v.id));
+    const cx = el("button", { class: "btn", type: "button", text: "Cancel" }); cx.addEventListener("click", () => cancelItem(v.id));
+    const bar = el("div", { class: "donebar", id: "done-" + v.id }, [el("span", { class: "t-muted", text: "Unsaved changes to " + nameOf(v) + "." }), dn, cx]);
+    bar.hidden = !held[v.id];
+    box.appendChild(bar);
     const w = warnFor(v); if (w) box.appendChild(el("div", { class: "warnline", text: "Warning: " + w }));
     if (isAdmin()) {
       const acts = el("div", { class: "lockrow" });
@@ -1124,7 +1156,7 @@ export function startTracker(): () => void {
   }
   function afterRole() {
     if (disposed) return;
-    loaded = false; drafts = {}; confirming = {}; unlocking = {}; pausePrompt = {};
+    loaded = false; drafts = {}; held = {}; confirming = {}; unlocking = {}; pausePrompt = {};
     if (!isAdmin()) teamOpen = false;
     layout(); renderAuthBar(); renderTeam(); setStatus(); subscribe(); loadAll(); renderAll(true);
   }
@@ -1152,6 +1184,7 @@ export function startTracker(): () => void {
   document.addEventListener("focusout", onFocusOut);
   document.addEventListener("visibilitychange", onVisible);
   document.addEventListener("keydown", onLoginKey);
+  window.addEventListener("beforeunload", onLeave);
   let authSub: { unsubscribe: () => void } | null = null;
   if (!configured || !sb) {
     setStatus("The site isn't set up yet: the Supabase settings are missing.");
@@ -1174,6 +1207,7 @@ export function startTracker(): () => void {
     document.removeEventListener("focusout", onFocusOut);
     document.removeEventListener("visibilitychange", onVisible);
     document.removeEventListener("keydown", onLoginKey);
+    window.removeEventListener("beforeunload", onLeave);
     clearInterval(pollTimer); clearTimeout(toastTimer);
     Object.keys(reloadTimers).forEach((k) => clearTimeout(reloadTimers[k]));
     if (authSub) authSub.unsubscribe();

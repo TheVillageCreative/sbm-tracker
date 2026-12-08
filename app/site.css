@@ -95,3 +95,8 @@
 .sphead h4{margin:0;font-size:15px;font-weight:700;color:var(--s)}
 .sphead span{font-size:13px}
 .sptable{min-width:720px}
+
+/* Done bar: card edits wait until Done */
+.item.dirty{box-shadow:inset 5px 0 0 var(--accent);background:color-mix(in srgb,var(--accent) 5%,var(--panel))}
+.donebar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:flex-end;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--panel);position:sticky;bottom:12px;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.donebar span{margin-right:auto;font-size:13px;font-weight:600}
