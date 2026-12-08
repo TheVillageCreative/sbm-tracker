@@ -3,6 +3,24 @@
 Read this first. It replaces the chat history from the computer the project was built on.
 Owner: Emmanuel Bachai (Village Creative), the super admin. Keep **Planned updates** (bottom) current.
 
+> **Branches: the most important rule.**
+> - All work happens on the **`test`** branch. Commit and push only to `test`.
+> - **Never push or merge to `main` (the LIVE site) without asking Emmanuel first, every time.**
+> - A fresh clone opens on `main`. Switch to `test` before changing anything: `git checkout test`.
+
+## On a new computer
+```
+git clone <repo address>                # downloads every branch, including test
+cd sbm-tracker
+git checkout test                       # work here, never on main
+npm install
+cp .env.example .env.local              # points local dev at the TEST database
+npm run dev                             # http://localhost:3000
+```
+Uploading to GitHub needs access to the TheVillageCreative account from that computer. Either:
+- add a deploy key with write access (repo → Settings → Deploy keys), or
+- use an HTTPS token made in that account.
+
 ## What it is
 A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It covers when each reel's edit is due, who approves it, when it posts, its boost, and how a KES 240,000 boost pool is spent.
 - 5 series: Zeal Scents (**5 reels**, not 4), SBM bank visits, Tommaso at Jua by Agar, Digital onboarding, Money Model. There are also intros and internal **assets** (credits, intros/outros that go inside reels, never posted).
@@ -62,9 +80,7 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
 - Supabase Auth → URL Configuration:
   - LIVE: Site URL `https://sbm-tracker.vercel.app`, Redirect URL `https://sbm-tracker.vercel.app/**`
   - TEST: tester URL `/**` and `http://localhost:3000/**`
-- GitHub: `TheVillageCreative/sbm-tracker`. On a new computer, either:
-  - add a new deploy key with write access (repo → Settings → Deploy keys), or
-  - use an HTTPS token from the TheVillageCreative account.
+- GitHub: `TheVillageCreative/sbm-tracker` (see "On a new computer" above).
 
 ## Planned updates
 Add new ideas here. Mark each one ✅ once it's on the tester, and note when it reaches LIVE.
