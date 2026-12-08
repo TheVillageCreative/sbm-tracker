@@ -1,0 +1,49 @@
+/* Additions for the standalone site. The original tracker styles are in style.css. */
+[hidden]{display:none!important}
+#testbar{position:sticky;top:0;z-index:20;background:#facc15;color:#1a1a1a;text-align:center;font-weight:700;padding:7px 12px;font-size:14px;letter-spacing:.03em}
+.toprow{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
+#authbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#authbar .who{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.rolepill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.pad{padding:18px;display:flex;flex-direction:column;gap:12px}
+.authbox{max-width:440px}
+.authbox form{display:flex;flex-direction:column;gap:10px}
+.authbox .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.authmsg{font-size:13px;font-weight:600;min-height:1em}
+.authmsg.err{color:var(--red)}
+.authmsg.ok{color:var(--green)}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font-size:13px;font-weight:600;text-decoration:underline}
+.sec-h3{font-size:15px;font-weight:700;margin-top:6px}
+
+/* item badges */
+.badges{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.badge{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--panel);white-space:nowrap}
+.badge.warnb{background:var(--red);border-color:var(--red);color:#fff}
+.item.attn{box-shadow:inset 5px 0 0 var(--warn);background:color-mix(in srgb,var(--warn) 6%,var(--panel))}
+.tag.run{color:var(--panel);background:var(--s);border:1px solid var(--s)}
+.tag.plan{color:var(--s);border:1px dashed var(--s)}
+.tag.hotg{color:#fff;background:var(--warn);border:1px solid var(--warn)}
+.tag.ended{color:var(--muted);border:1px solid var(--line)}
+
+/* calendar boost bars */
+.lanes{display:flex;flex-direction:column;gap:2px}
+.bspace{height:17px}
+.bseg{height:17px;display:flex;align-items:center;gap:4px;margin:0 -6px;padding:0 5px;font-size:10.5px;font-weight:700;line-height:15px;color:var(--s);border:1px solid var(--s);border-left-width:0;border-right-width:0;background:color-mix(in srgb,var(--s) 22%,var(--panel));white-space:nowrap;overflow:visible;cursor:default}
+.bseg.first{margin-left:0;border-left-width:1px;border-top-left-radius:6px;border-bottom-left-radius:6px}
+.bseg.last{margin-right:0;border-right-width:1px;border-top-right-radius:6px;border-bottom-right-radius:6px}
+.bseg.planned{background:var(--panel);border-style:dashed}
+.bseg.running{background:var(--s);color:var(--panel)}
+.bseg.ended{opacity:.45}
+.bseg .lbl{position:relative;z-index:1;flex:none;overflow:hidden;text-overflow:ellipsis;max-width:calc(var(--span,1) * 100% + (var(--span,1) - 1) * 10px)}
+.bseg.last .lbl{flex:0 1 auto;min-width:0}
+.bseg .end{margin-left:auto;font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;flex:none}
+.chip.pub{cursor:default}
+.legend .bl{display:inline-block;width:22px;height:10px;border-radius:4px;margin-right:5px;vertical-align:-1px;border:1px solid var(--muted)}
+.legend .bl.planned{border-style:dashed}
+.legend .bl.running{background:var(--muted)}
+.legend .bl.ended{background:var(--muted);opacity:.4}
+
+/* team panel */
+.ttable select{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 7px}
+.addrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.addrow .fld input{width:260px}
