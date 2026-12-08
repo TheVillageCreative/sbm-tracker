@@ -42,8 +42,8 @@ export default function Page() {
         <section id="calendar" aria-labelledby="cal-h">
           <h2 id="cal-h" className="sec-h">Calendar</h2>
           <p className="sub" id="cal-sub" />
-          <div id="cals" />
           <div className="legend" id="legend" />
+          <div id="cals" />
         </section>
 
         <section id="budget" className="panel" aria-labelledby="budget-h" hidden>

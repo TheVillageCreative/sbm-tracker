@@ -578,6 +578,7 @@ export function startTracker(): () => void {
     SERIES.forEach((s) => { const i = el("i"); i.style.setProperty("--c", "var(--se-" + s.id + ")"); lg.appendChild(el("span", null, [i, s.short])); });
     lg.appendChild(el("b", { text: "Boost:" }));
     [["planned", "Planned"], ["running", "Running"], ["ended", "Ended"]].forEach((x) => lg.appendChild(el("span", null, [el("span", { class: "bl " + x[0] }), x[1]])));
+    lg.appendChild(el("span", null, [el("span", { class: "npd" }), "No posts"]));
   }
 
   // ---------------------------------------------------------------------------
