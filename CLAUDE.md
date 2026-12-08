@@ -1,0 +1,91 @@
+# Ajuma × SBM reel tracker: context for Claude (and people)
+
+Read this first. It replaces the chat history from the computer the project was built on.
+Owner: Emmanuel Bachai (Village Creative), the super admin. Keep **Planned updates** (bottom) current.
+
+## What it is
+A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It covers when each reel's edit is due, who approves it, when it posts, its boost, and how a KES 240,000 boost pool is spent.
+- 5 series: Zeal Scents (**5 reels**, not 4), SBM bank visits, Tommaso at Jua by Agar, Digital onboarding, Money Model. There are also intros and internal **assets** (credits, intros/outros that go inside reels, never posted).
+- **Roles:**
+  - public: calendar only
+  - **SBM**: read-only calendar, coming up and money; reviews videos and comments
+  - **editor**: edits, review and release links
+  - **poster**: post dates, stages after approval, spend after a boost ends
+  - **superadmin**: everything; the only role that adds/removes items, ticks approvals and locks spend
+
+## Stack: never suggest Vite
+- Next.js 15 App Router and TypeScript, hosted on Vercel. Supabase for Postgres, Auth (email + password only), RLS and Realtime.
+- `app/page.tsx` is the shell. `lib/tracker.ts` is all logic and rendering (imperative DOM, started in `useEffect`). `lib/supabase.ts` is the client and the camelCase ↔ snake_case mapping.
+- `supabase/migrations/NNN_*.sql` hold the tables, roles, rules (triggers), RLS, views and realtime. The **database enforces the rules**; the site only mirrors them.
+- `data/tracker-data.json` is the real data. `scripts/import.ts` loads it (TEST by default).
+
+## Environments: never mess up LIVE
+| | LIVE | TEST (tester) |
+|---|---|---|
+| Git branch | `main` | `test` |
+| Vercel | Production: https://sbm-tracker.vercel.app | Preview: https://sbm-tracker-git-test-the-village-creatives-projects.vercel.app (behind Vercel login) |
+| Supabase project | `sbm-tracker` (ref `vteamfdwbhwgkdxzzsgn`) | `sbm-tracker-tester` (ref `wslycfxrwcxtnbdlurzv`) |
+| `NEXT_PUBLIC_APP_ENV` | `live` | `test` (shows the yellow TEST bar) |
+
+`.env.local` (not committed) points local dev at TEST. Copy `.env.example`.
+
+## Rules for working on this
+1. **Work on `test`.** Commit and push to `test` freely; the tester redeploys by itself.
+2. **Never push to `main`, merge into it, or change the LIVE Supabase (SQL, imports, settings) without asking Emmanuel first, every time.** A yes covers that one change only.
+3. **Database changes go in a NEW numbered migration** (`008_…sql`, `009_…`). Never edit an old one. Emmanuel runs each new file by hand in the Supabase SQL Editor: on the tester first, then on LIVE once approved. Make migrations safe to run twice.
+4. **The secret key (`sb_secret_…`) never goes in code, the repo, Vercel or chat.** Emmanuel types it only in his own terminal for imports: `SUPABASE_SECRET_KEY='…' npm run import-data` (add `-- --live` for LIVE; it asks you to type LIVE and refuses if LIVE already has data). The publishable keys are meant to be public.
+5. Never put passwords in code or ask for them in chat.
+6. **Don't run `next build` while `next dev` is running.** It breaks `.next` and the page freezes. Check types with `npx tsc --noEmit`.
+7. Write for non-technical users: plain words, short sentences.
+
+## Scheduling rules (built into the DB, see migrations 004 to 007)
+- Posts keep **one free day between them**. `reflow_schedule()` pushes later posts forward when one is added or moved.
+  - Fixed items never move: "Keep this date", posted, boost started, or `close_ok`.
+  - Only a super admin can break the rule for one post ("Post anyway" sets `close_ok`).
+- **No-post days:** 25, 26 and 31 Dec 2026; 1 and 2 Jan 2027.
+- **Money Model 1 stays on 23 Dec.**
+- An intro posts the same day as its series' first reel.
+- Assets with "Needed before" (first or last reel) stay due at least 2 days before that reel.
+- Boost lifecycle: none → planned → running → awaiting spend → submitted (poster pressed Done) → locked (super admin). Card edits are held until **Done**.
+
+## Reviews and alerts (migration 007)
+- **Reviews:**
+  - The editor adds a Google Drive **review link**. SBM gets a "video ready for review" alert and an in-page player.
+  - Everyone can comment; comments show the author's name.
+  - The editor or super admin marks comments addressed.
+- **Release-ready link:** the editor adds it, and the poster is alerted.
+- **Alerts are in-site only. No emails, no phone calendar sync** (Emmanuel's decision).
+
+## Status (2026-12-08)
+- LIVE: migrations 001 to 007 run, 8 logins created, real data imported (34 items), site up.
+- TEST: migrations up to 006 run; **check that 007 was run on the tester**.
+- Supabase Auth → URL Configuration:
+  - LIVE: Site URL `https://sbm-tracker.vercel.app`, Redirect URL `https://sbm-tracker.vercel.app/**`
+  - TEST: tester URL `/**` and `http://localhost:3000/**`
+- GitHub: `TheVillageCreative/sbm-tracker`. On a new computer, either:
+  - add a new deploy key with write access (repo → Settings → Deploy keys), or
+  - use an HTTPS token from the TheVillageCreative account.
+
+## Planned updates
+Add new ideas here. Mark each one ✅ once it's on the tester, and note when it reaches LIVE.
+
+### 1. VAT on ad spend (discussed, not built)
+The 240,000 pool is **without VAT**, but receipts include VAT (e.g. Zeal 1 Instagram: 1,400 incl. VAT = 1,206.90 + 193.10 VAT at 16%).
+
+Proposal:
+- The poster enters the receipt amount as shown (incl. VAT).
+- The tracker divides by (1 + rate) and counts only the amount without VAT against the pool and the series shares.
+- Show VAT per reel and a "VAT paid so far" total.
+- The super admin sets the rate in Settings (16%).
+- Plans and daily budgets stay without VAT.
+- Needs a migration (a rate in `settings`; maybe an "includes VAT" flag on `spend`).
+
+Open questions for Emmanuel:
+- Is it 16% on both Instagram and TikTok? TikTok coin prices may already include VAT.
+- Is the spend already entered (Zeal, ~KES 1,867) VAT-inclusive?
+- Should SBM see the VAT figures?
+
+### 2. Can the editor tick approvals? (open question)
+Today only the super admin ticks approvals. Emmanuel said "the editor or super admin click approved", which was unclear. Confirm before changing.
+
+### 3. (next idea)
