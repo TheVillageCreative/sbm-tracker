@@ -995,13 +995,13 @@ export function startTracker(): () => void {
       w.appendChild(f); box.appendChild(w); em.focus();
     } else {
       w.appendChild(el("h2", { class: "sec-h", id: "login-h", text: "Set a new password" }));
-      const p1 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "8" });
-      const p2 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "8" });
+      const p1 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "6" });
+      const p2 = el("input", { type: "password", autocomplete: "new-password", required: "required", minlength: "6" });
       const go = el("button", { class: "btn prim", type: "submit", text: "Save password" });
-      const f = el("form", null, [el("label", { class: "fld" }, ["New password (at least 8 characters)", p1]), el("label", { class: "fld" }, ["Type it again", p2]), el("div", { class: "row" }, [go]), m]);
+      const f = el("form", null, [el("label", { class: "fld" }, ["New password (at least 6 characters)", p1]), el("label", { class: "fld" }, ["Type it again", p2]), el("div", { class: "row" }, [go]), m]);
       f.addEventListener("submit", (e: Event) => {
         e.preventDefault();
-        if (p1.value.length < 8) { say("Use at least 8 characters.", "err"); return; }
+        if (p1.value.length < 6) { say("Use at least 6 characters.", "err"); return; }
         if (p1.value !== p2.value) { say("The two passwords don't match.", "err"); return; }
         go.disabled = true;
         sb.auth.updateUser({ password: p1.value }).then(({ error }) => {
