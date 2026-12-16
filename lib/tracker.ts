@@ -134,6 +134,8 @@ export function startTracker(): () => void {
   // Undo: the last change this person can take back (saved in the database).
   let undoInfo: { id: number; label: string; actor_email: string; created_at: string } | null = null;
   let undoBusy = false;
+  const UNDO_SHOW_MS = 60 * 1000; // the Undo bar hides itself 1 minute after the change
+  let undoTimer: any = null;
   let shiftDues: Record<string, boolean> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
@@ -1077,8 +1079,11 @@ export function startTracker(): () => void {
     let bar = $("undobar");
     if (!bar) { bar = el("div", { id: "undobar", role: "status" }); document.body.appendChild(bar); }
     bar.textContent = "";
-    const u = undoInfo, gone = u ? localStorage.getItem("undo-hidden") === String(u.id) : true;
-    if (!u || gone || !isCrew()) { bar.hidden = true; document.body.classList.remove("hasundo"); return; }
+    const u = undoInfo, left = u ? UNDO_SHOW_MS - (Date.now() - new Date(u.created_at).getTime()) : 0;
+    const gone = u ? localStorage.getItem("undo-hidden") === String(u.id) : true;
+    clearTimeout(undoTimer);
+    if (!u || gone || !isCrew() || (left <= 0 && !undoBusy)) { bar.hidden = true; document.body.classList.remove("hasundo"); return; }
+    undoTimer = setTimeout(renderUndo, Math.max(left, 1000));
     const who = String(u.actor_email || "").toLowerCase() === myEmail() ? "" : " (by " + personName(u.actor_email) + ")";
     const b = el("button", { class: "btn prim small", type: "button", text: undoBusy ? "Undoing…" : "Undo" }); b.disabled = undoBusy;
     b.addEventListener("click", () => doUndo(u.id, u.label));
@@ -1996,7 +2001,7 @@ export function startTracker(): () => void {
     document.removeEventListener("keydown", onLoginKey);
     document.removeEventListener("keydown", onDialogKey);
     window.removeEventListener("beforeunload", onLeave);
-    clearInterval(pollTimer); clearTimeout(toastTimer);
+    clearInterval(pollTimer); clearTimeout(toastTimer); clearTimeout(undoTimer);
     const ub = $("undobar"); if (ub) ub.remove(); document.body.classList.remove("hasundo");
     Object.keys(reloadTimers).forEach((k) => clearTimeout(reloadTimers[k]));
     if (authSub) authSub.unsubscribe();
