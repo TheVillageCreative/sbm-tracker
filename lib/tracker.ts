@@ -136,6 +136,7 @@ export function startTracker(): () => void {
   let undoBusy = false;
   const UNDO_SHOW_MS = 15 * 1000; // the Undo bar hides itself 15 seconds after the change
   let undoTimer: any = null;
+  const undoShownAt: Record<number, number> = {};
   let shiftDues: Record<string, boolean> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
@@ -1079,7 +1080,11 @@ export function startTracker(): () => void {
     let bar = $("undobar");
     if (!bar) { bar = el("div", { id: "undobar", role: "status" }); document.body.appendChild(bar); }
     bar.textContent = "";
-    const u = undoInfo, left = u ? UNDO_SHOW_MS - (Date.now() - new Date(u.created_at).getTime()) : 0;
+    // The countdown starts when the bar first shows on this screen. After a refresh, only a
+    // change from the last minute is offered (by the database's clock, with room for slow saves).
+    const u = undoInfo;
+    if (u && !undoShownAt[u.id] && Date.now() - new Date(u.created_at).getTime() < 60 * 1000) undoShownAt[u.id] = Date.now();
+    const left = u && undoShownAt[u.id] ? UNDO_SHOW_MS - (Date.now() - undoShownAt[u.id]) : 0;
     const gone = u ? localStorage.getItem("undo-hidden") === String(u.id) : true;
     clearTimeout(undoTimer);
     if (!u || gone || !isCrew() || (left <= 0 && !undoBusy)) { bar.hidden = true; document.body.classList.remove("hasundo"); return; }
