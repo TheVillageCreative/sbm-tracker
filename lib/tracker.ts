@@ -134,7 +134,7 @@ export function startTracker(): () => void {
   // Undo: the last change this person can take back (saved in the database).
   let undoInfo: { id: number; label: string; actor_email: string; created_at: string } | null = null;
   let undoBusy = false;
-  const UNDO_SHOW_MS = 60 * 1000; // the Undo bar hides itself 1 minute after the change
+  const UNDO_SHOW_MS = 15 * 1000; // the Undo bar hides itself 15 seconds after the change
   let undoTimer: any = null;
   let shiftDues: Record<string, boolean> = {};
   // Card edits wait here until the person presses Done.
