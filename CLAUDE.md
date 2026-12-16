@@ -76,8 +76,8 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
 - **Alerts are in-site only. No emails, no phone calendar sync** (Emmanuel's decision).
 
 ## Status (2026-12-08)
-- LIVE: migrations 001 to 007 run, 8 logins created, real data imported (34 items), site up.
-- TEST: migrations up to 006 run; **check that 007 was run on the tester**.
+- LIVE: migrations 001 to 009 run (008 and 009 on 2026-12-16), 8 logins created, real data imported (34 items), site up.
+- TEST: migrations 001 to 009 run.
 - Supabase Auth → URL Configuration:
   - LIVE: Site URL `https://sbm-tracker.vercel.app`, Redirect URL `https://sbm-tracker.vercel.app/**`
   - TEST: tester URL `/**` and `http://localhost:3000/**`
@@ -105,11 +105,11 @@ Open questions for Emmanuel:
 ### 2. Can the editor tick approvals? (open question)
 Today only the super admin ticks approvals. Emmanuel said "the editor or super admin click approved", which was unclear. Confirm before changing.
 
-### 3. ✅ (tester) "Move the posts after it too?" pop-up: migration 008 + card prompt
-Not on LIVE yet. Needs 008 run on LIVE and `test` merged into `main`, both with Emmanuel's OK.
+### 3. ✅ LIVE 2026-12-16: "Move the posts after it too?" pop-up (migration 008 + card prompt)
 First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
 
-### 4. Undo, due dates that follow posts, "Pressing Done will…" (migration 009) — built locally, not pushed
+### 4. ✅ LIVE 2026-12-16: Undo, due dates that follow posts, "Pressing Done will…" (migration 009)
+- The Undo bar shows for 20 seconds (`UNDO_SHOW_MS` in `lib/tracker.ts`).
 - **Undo:** every Done is saved before/after in `undo_log`. An Undo bar shows your last change; a super admin sees the last change by anyone. One step only. It skips anything changed again since, and the dates of a boost that has started.
 - **Edit due dates when a post moves:**
   - Later: the due date moves later by the same days. A tick box can keep it.
