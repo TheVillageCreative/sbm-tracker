@@ -58,6 +58,7 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
 
 ## Scheduling rules (built into the DB, see migrations 004 to 007)
 - Posts keep **one free day between them**. `reflow_schedule()` pushes later posts forward when one is added or moved.
+- **Moving a post asks first (migration 008):** "Move the posts after it by the same number of days too?" Yes calls `shift_schedule()`. That moves every non-fixed post or intro on or after the old date, plus planned boosts and, if ticked, the edit due dates of videos not yet approved. Then it runs `reflow_schedule()`. No keeps today's behaviour, where only clashes push later posts.
   - Fixed items never move: "Keep this date", posted, boost started, or `close_ok`.
   - Only a super admin can break the rule for one post ("Post anyway" sets `close_ok`).
 - **No-post days:** 25, 26 and 31 Dec 2026; 1 and 2 Jan 2027.
@@ -104,4 +105,8 @@ Open questions for Emmanuel:
 ### 2. Can the editor tick approvals? (open question)
 Today only the super admin ticks approvals. Emmanuel said "the editor or super admin click approved", which was unclear. Confirm before changing.
 
-### 3. (next idea)
+### 3. ✅ (tester) "Move the posts after it too?" pop-up: migration 008 + card prompt
+Not on LIVE yet. Needs 008 run on LIVE and `test` merged into `main`, both with Emmanuel's OK.
+First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
+
+### 4. (next idea)

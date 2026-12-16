@@ -127,6 +127,10 @@ export function startTracker(): () => void {
   let loaded = false, pending = false;
   let confirming: Record<string, boolean> = {}, unlocking: Record<string, boolean> = {};
   let pausePrompt: Record<string, string> = {};
+  // Moving a post: also move the posts after it by the same number of days?
+  let shiftPrompt: Record<string, string> = {};
+  let shiftPlan: Record<string, { from: string; days: number; dues: boolean }> = {};
+  let shiftDues: Record<string, boolean> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
   // Cards are folded to one line; these are the open ones.
@@ -353,21 +357,25 @@ export function startTracker(): () => void {
   // ---------------------------------------------------------------------------
   // Saving
   // ---------------------------------------------------------------------------
-  function save(id: string, obj: Record<string, unknown>) {
+  function save(id: string, obj: Record<string, unknown>, shift?: { from: string; days: number; dues: boolean }) {
     if (!sb || !isCrew()) { toast("You can only view this tracker."); return; }
     const row = itemToRow(obj);
     const r = itemRows.find((x) => x.id === id); if (r) Object.assign(r, row);
     rebuild(); renderAll();
     Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res) => {
       if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); return; }
-      if ("postDate" in obj && obj.postDate) reflow(id, String(obj.postDate));
+      if ("postDate" in obj && obj.postDate) reflow(id, String(obj.postDate), shift);
       else if ("dateLocked" in obj) reflow(id);
     });
   }
   // Keep one free day between posts: later posts move along (done in the database).
-  function reflow(pinId: string, chosen?: string) {
+  // With a shift, the posts after it move by the same number of days first.
+  function reflow(pinId: string, chosen?: string, shift?: { from: string; days: number; dues: boolean }) {
     if (!sb) return;
-    Promise.resolve(sb.rpc("reflow_schedule", { p_pin: pinId })).then((res) => {
+    const call = shift && shift.days
+      ? sb.rpc("shift_schedule", { p_pin: pinId, p_from: shift.from, p_days: shift.days, p_dues: shift.dues })
+      : sb.rpc("reflow_schedule", { p_pin: pinId });
+    Promise.resolve(call).then((res) => {
       if (res.error) { toast(friendly(res.error)); return; }
       const others = num(res.data);
       return fetchTable("items").then((set) => {
@@ -376,7 +384,8 @@ export function startTracker(): () => void {
         const v = videos.find((x) => x.id === pinId);
         const msgs: string[] = [];
         if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " moved to " + fmtShort(v.postDate) + " to keep a free day after the post before it.");
-        if (others > 0) msgs.push(others + (others === 1 ? " other item moved" : " other items moved") + " to keep posts a day apart and assets ready in time.");
+        if (shift && shift.days) msgs.push("The posts after it moved " + Math.abs(shift.days) + (Math.abs(shift.days) === 1 ? " day " : " days ") + (shift.days > 0 ? "later" : "earlier") + ", keeping a free day between posts.");
+        else if (others > 0) msgs.push(others + (others === 1 ? " other item moved" : " other items moved") + " to keep posts a day apart and assets ready in time.");
         if (msgs.length) toast(msgs.join(" "));
       });
     });
@@ -1010,14 +1019,15 @@ export function startTracker(): () => void {
     const itemPart: Record<string, unknown> = {}; let spendTouched = false;
     for (const k in h) { if (SPEND_KEYS.indexOf(k) >= 0) spendTouched = true; else itemPart[k] = h[k]; }
     delete held[id];
-    if (Object.keys(itemPart).length) save(id, itemPart);
+    const plan = shiftPlan[id]; delete shiftPlan[id]; delete shiftPrompt[id];
+    if (Object.keys(itemPart).length) save(id, itemPart, itemPart.postDate ? plan : undefined);
     if (spendTouched && orig) {
       const v = { ...orig, ...h } as Item;
       submitSpend(v, num(v.spentIG), num(v.spentTT), String(v.spendNote || ""));
     }
     renderAll(true);
   }
-  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; delete closePrompt[id]; renderAll(true); }
+  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; delete closePrompt[id]; delete shiftPrompt[id]; delete shiftPlan[id]; renderAll(true); }
   const viewOf = (v: Item): Item => (held[v.id] ? ({ ...v, ...held[v.id] } as Item) : v);
   const onLeave = (e: BeforeUnloadEvent) => { if (Object.keys(held).length) { e.preventDefault(); e.returnValue = ""; } };
 
@@ -1037,8 +1047,55 @@ export function startTracker(): () => void {
   function lab(text: string, child: Node, extra?: Node | null) { const k: Kid[] = [text, child]; if (extra) k.push(extra); return el("label", { class: "fld" }, k); }
   function setPost(v: Item, val: string) {
     if (val && isNoPost(val)) { toast("Nobody posts on " + fmt(val) + ". No-post days: " + noPostText() + "."); renderAll(true); return; }
+    const orig = videos.find((x) => x.id === v.id);
+    delete shiftPlan[v.id]; delete shiftPrompt[v.id];
+    if (orig && orig.postDate && val && val !== orig.postDate && laterPosts(v.id, orig.postDate).length) { shiftPrompt[v.id] = val; renderAll(true); return; }
+    afterShift(v, val);
+  }
+  function afterShift(v: Item, val: string) {
     if (val && pauseApplies(v, val)) { pausePrompt[v.id] = val; renderAll(true); return; }
-    checkApart(v, val);
+    if (shiftPlan[v.id]) applyPost(v, val); else checkApart(v, val);
+  }
+  // A post the schedule never moves: kept date, allowed back-to-back, posted, or its boost has started.
+  const fixedPost = (x: Item) => !!x.dateLocked || !!x.closeOk || rank(x.stage) >= 5 || !boostOpen(x);
+  function laterPosts(id: string, from: string) {
+    return videos.filter((x) => typeOf(x) !== "asset" && x.postDate && x.id !== id && x.postDate >= from)
+      .sort((a, b) => a.postDate.localeCompare(b.postDate) || nameOf(a).localeCompare(nameOf(b)));
+  }
+  function chooseShift(v: Item, val: string, yes: boolean) {
+    const orig = videos.find((x) => x.id === v.id);
+    delete shiftPrompt[v.id];
+    if (yes && orig && orig.postDate) shiftPlan[v.id] = { from: orig.postDate, days: dayDiff(val, orig.postDate), dues: shiftDues[v.id] !== false };
+    else delete shiftPlan[v.id];
+    afterShift(v, val);
+  }
+  function shiftBox(v: Item, val: string) {
+    const orig = videos.find((x) => x.id === v.id); if (!orig) return null;
+    const days = dayDiff(val, orig.postDate), n = Math.abs(days), dir = days > 0 ? "later" : "earlier", dn = n + (n === 1 ? " day " : " days ") + dir;
+    const all = laterPosts(v.id, orig.postDate), moving = all.filter((x) => !fixedPost(x)), stay = all.filter(fixedPost);
+    const kids: Kid[] = [el("b", { text: "Moving " + nameOf(v) + " from " + fmt(orig.postDate) + " to " + fmt(val) + " (" + dn + ")." })];
+    kids.push(el("span", { text: moving.length
+      ? " Move the " + moving.length + (moving.length === 1 ? " post" : " posts") + " after it " + dn + " too? The order and the free days between posts stay the same."
+      : " The posts after it are all fixed, so they stay where they are." }));
+    const shown = moving.slice(0, 8).map((x) => el("li", { text: nameOf(x) + ": " + fmtShort(x.postDate) + " → " + fmtShort(ymd(addDays(pd(x.postDate), days))) }));
+    if (moving.length > 8) shown.push(el("li", { class: "t-muted", text: "and " + (moving.length - 8) + " more" }));
+    if (shown.length) kids.push(el("ul", { class: "confirmlist" }, shown));
+    if (stay.length) kids.push(el("span", { class: "hint t-muted", text: "Staying put (fixed): " + stay.map((x) => nameOf(x) + " (" + fmtShort(x.postDate) + ")").join(", ") + "." }));
+    const hasDue = [orig, ...moving].some((x) => x.editDue && rank(x.stage) < 3);
+    if (moving.length && hasDue) {
+      const c = el("input", { type: "checkbox" }); c.checked = shiftDues[v.id] !== false;
+      c.addEventListener("change", () => { shiftDues[v.id] = c.checked; });
+      kids.push(el("label", { class: "keep" }, [c, "Move their edit due dates " + dn + " too (only videos not yet approved)"]));
+    }
+    if (moving.length) {
+      const y = el("button", { class: "btn prim", type: "button", text: "Yes, move all " + (moving.length + 1) }); y.addEventListener("click", () => chooseShift(v, val, true));
+      kids.push(y);
+    }
+    const o = el("button", { class: moving.length ? "btn" : "btn prim", type: "button", text: "Only move " + nameOf(v) }); o.addEventListener("click", () => chooseShift(v, val, false));
+    const c2 = el("button", { class: "btn", type: "button", text: "Cancel" }); c2.addEventListener("click", () => { delete shiftPrompt[v.id]; renderAll(true); });
+    kids.push(o, c2);
+    kids.push(el("span", { class: "hint t-muted", text: "Either way, posts keep a free day between them and skip no-post days. Nothing saves until you press Done." }));
+    return el("div", { class: "prompt dayapart", role: "alert" }, kids);
   }
   function checkApart(v: Item, val: string) {
     delete pausePrompt[v.id];
@@ -1153,9 +1210,10 @@ export function startTracker(): () => void {
       if (vid.childNodes.length) g.appendChild(vid);
     }
     h.appendChild(g);
+    if (shiftPrompt[v.id]) { const sbx = shiftBox(v, shiftPrompt[v.id]); if (sbx) h.appendChild(sbx); }
     if (pausePrompt[v.id]) {
       const val = pausePrompt[v.id];
-      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => checkApart(v, val));
+      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => { delete pausePrompt[v.id]; if (shiftPlan[v.id]) applyPost(v, val); else checkApart(v, val); });
       const n = el("button", { class: "btn", type: "button", text: "No" }); n.addEventListener("click", () => { delete pausePrompt[v.id]; renderAll(true); });
       h.appendChild(el("div", { class: "prompt" }, [fmt(val) + " is in the pause (" + pauseText() + "). Post then anyway?", y, n]));
     }
