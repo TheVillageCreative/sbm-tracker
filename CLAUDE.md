@@ -48,7 +48,7 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
 `.env.local` (not committed) points local dev at TEST. Copy `.env.example`.
 
 ## Rules for working on this
-1. **Work on `test`.** Commit and push to `test` freely; the tester redeploys by itself.
+1. **Work on `test`.** Make changes locally and **push to `test` only when Emmanuel says so**. He batches many changes, then says build and push. The tester redeploys by itself after a push.
 2. **Never push to `main`, merge into it, or change the LIVE Supabase (SQL, imports, settings) without asking Emmanuel first, every time.** A yes covers that one change only.
 3. **Database changes go in a NEW numbered migration** (`008_…sql`, `009_…`). Never edit an old one. Emmanuel runs each new file by hand in the Supabase SQL Editor: on the tester first, then on LIVE once approved. Make migrations safe to run twice.
 4. **The secret key (`sb_secret_…`) never goes in code, the repo, Vercel or chat.** Emmanuel types it only in his own terminal for imports: `SUPABASE_SECRET_KEY='…' npm run import-data` (add `-- --live` for LIVE; it asks you to type LIVE and refuses if LIVE already has data). The publishable keys are meant to be public.
@@ -109,4 +109,12 @@ Today only the super admin ticks approvals. Emmanuel said "the editor or super a
 Not on LIVE yet. Needs 008 run on LIVE and `test` merged into `main`, both with Emmanuel's OK.
 First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
 
-### 4. (next idea)
+### 4. Undo, due dates that follow posts, "Pressing Done will…" (migration 009) — built locally, not pushed
+- **Undo:** every Done is saved before/after in `undo_log`. An Undo bar shows your last change; a super admin sees the last change by anyone. One step only. It skips anything changed again since, and the dates of a boost that has started.
+- **Edit due dates when a post moves:**
+  - Later: the due date moves later by the same days. A tick box can keep it.
+  - Earlier: the due date stays, unless it's less than 2 days before posting; then it moves to 2 days before, never before today.
+  - Approved videos are never touched. Function `move_post()` (replaces the 008 call; the site falls back to 008 if 009 isn't run).
+- **"Pressing Done will…"** above the Done button lists everything a change affects. That covers moved and pushed posts, due dates, assets, boosts and alerts. Warnings cover: number swap, date passed, not approved yet, under 2 days between edit and post, Posted before the post date.
+
+### 5. (next idea)

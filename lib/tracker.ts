@@ -129,7 +129,11 @@ export function startTracker(): () => void {
   let pausePrompt: Record<string, string> = {};
   // Moving a post: also move the posts after it by the same number of days?
   let shiftPrompt: Record<string, string> = {};
-  let shiftPlan: Record<string, { from: string; days: number; dues: boolean }> = {};
+  type Plan = { from: string; days: number; dues: boolean; all: boolean };
+  let shiftPlan: Record<string, Plan> = {};
+  // Undo: the last change this person can take back (saved in the database).
+  let undoInfo: { id: number; label: string; actor_email: string; created_at: string } | null = null;
+  let undoBusy = false;
   let shiftDues: Record<string, boolean> = {};
   // Card edits wait here until the person presses Done.
   let held: Record<string, Record<string, unknown>> = {};
@@ -221,7 +225,7 @@ export function startTracker(): () => void {
   // "move the posts after it too" chosen shifts those posts in the count as well.
   function liveOn(day: Date, exceptId: string | null) {
     let n = 0;
-    const plans = Object.keys(shiftPlan).filter((id) => held[id] && held[id].postDate).map((id) => ({ id, ...shiftPlan[id] }));
+    const plans = Object.keys(shiftPlan).filter((id) => shiftPlan[id].all && held[id] && held[id].postDate).map((id) => ({ id, ...shiftPlan[id] }));
     videos.forEach((v) => {
       if (v.id === exceptId || !isBoosted(v)) return;
       let start = pd(effStart(v));
@@ -333,12 +337,16 @@ export function startTracker(): () => void {
       ]).then(([a, b]) => { const d = soft(a), sn = soft(b); return () => { events = d; seen = {}; sn.forEach((x: any) => { seen[x.event_id] = true; }); }; });
     }
     if (!seesMoney()) return Promise.resolve(() => { if (name === "spend") spendRows = []; if (name === "locks") lockRows = []; });
+    if (name === "undo") {
+      if (!isCrew()) return Promise.resolve(() => { undoInfo = null; });
+      return Promise.resolve(sb.rpc("undo_peek")).then((r) => { const d = soft(r); return () => { undoInfo = d[0] || null; }; });
+    }
     if (name === "spend") return Promise.resolve(sb.from("spend").select("*")).then((r) => { const d = check(r) || []; return () => { spendRows = d; }; });
     return Promise.resolve(sb.from("locks").select("*")).then((r) => { const d = check(r) || []; return () => { lockRows = d; }; });
   }
   function loadAll() {
     const seq = ++loadSeq;
-    return Promise.all(["settings", "items", "spend", "locks", "comments", "events", "review_links"].map(fetchTable)).then((setters) => {
+    return Promise.all(["settings", "items", "spend", "locks", "comments", "events", "review_links", "undo"].map(fetchTable)).then((setters) => {
       if (disposed || seq !== loadSeq) return;
       setters.forEach((f) => f());
       loaded = true; rebuild(); setStatus(); renderAll();
@@ -365,25 +373,31 @@ export function startTracker(): () => void {
   // ---------------------------------------------------------------------------
   // Saving
   // ---------------------------------------------------------------------------
-  function save(id: string, obj: Record<string, unknown>, shift?: { from: string; days: number; dues: boolean }) {
-    if (!sb || !isCrew()) { toast("You can only view this tracker."); return; }
+  function save(id: string, obj: Record<string, unknown>, shift?: Plan): Promise<void> {
+    if (!sb || !isCrew()) { toast("You can only view this tracker."); return Promise.resolve(); }
     const row = itemToRow(obj);
     const r = itemRows.find((x) => x.id === id); if (r) Object.assign(r, row);
     rebuild(); renderAll();
-    Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res) => {
+    return Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res): any => {
       if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); return; }
-      if ("postDate" in obj && obj.postDate) reflow(id, String(obj.postDate), shift);
-      else if ("dateLocked" in obj) reflow(id);
+      if ("postDate" in obj && obj.postDate) return reflow(id, String(obj.postDate), shift);
+      if ("dateLocked" in obj) return reflow(id);
     });
   }
   // Keep one free day between posts: later posts move along (done in the database).
   // With a shift, the posts after it move by the same number of days first.
-  function reflow(pinId: string, chosen?: string, shift?: { from: string; days: number; dues: boolean }) {
-    if (!sb) return;
-    const call = shift && shift.days
-      ? sb.rpc("shift_schedule", { p_pin: pinId, p_from: shift.from, p_days: shift.days, p_dues: shift.dues })
-      : sb.rpc("reflow_schedule", { p_pin: pinId });
-    Promise.resolve(call).then((res) => {
+  function reflow(pinId: string, chosen?: string, shift?: Plan): Promise<void> {
+    if (!sb) return Promise.resolve();
+    const moveCall = () => shift && shift.days
+      ? Promise.resolve(sb.rpc("move_post", { p_pin: pinId, p_from: shift.from, p_days: shift.days, p_all: shift.all, p_dues: shift.dues })).then((res: any) => {
+          // Before migration 009: fall back to 008 / the plain reflow.
+          if (res.error && res.error.code === "PGRST202") return shift.all
+            ? sb.rpc("shift_schedule", { p_pin: pinId, p_from: shift.from, p_days: shift.days, p_dues: shift.dues })
+            : sb.rpc("reflow_schedule", { p_pin: pinId });
+          return res;
+        })
+      : Promise.resolve(sb.rpc("reflow_schedule", { p_pin: pinId }));
+    return moveCall().then((res: any) => {
       if (res.error) { toast(friendly(res.error)); return; }
       const others = num(res.data);
       return fetchTable("items").then((set) => {
@@ -392,7 +406,7 @@ export function startTracker(): () => void {
         const v = videos.find((x) => x.id === pinId);
         const msgs: string[] = [];
         if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " moved to " + fmtShort(v.postDate) + " to keep a free day after the post before it.");
-        if (shift && shift.days) msgs.push("The posts after it moved " + Math.abs(shift.days) + (Math.abs(shift.days) === 1 ? " day " : " days ") + (shift.days > 0 ? "later" : "earlier") + ", keeping a free day between posts.");
+        if (shift && shift.days && shift.all) msgs.push("The posts after it moved " + Math.abs(shift.days) + (Math.abs(shift.days) === 1 ? " day " : " days ") + (shift.days > 0 ? "later" : "earlier") + ", keeping a free day between posts.");
         else if (others > 0) msgs.push(others + (others === 1 ? " other item moved" : " other items moved") + " to keep posts a day apart and assets ready in time.");
         if (msgs.length) toast(msgs.join(" "));
       });
@@ -1019,6 +1033,8 @@ export function startTracker(): () => void {
     const on = !!held[id];
     if (bar) bar.hidden = !on;
     if (card) card.classList.toggle("dirty", on);
+    const fx = document.getElementById("fx-" + id);
+    if (fx) { fx.textContent = ""; if (on) fillEffects(fx, id); }
   }
   const SPEND_KEYS = ["spentIG", "spentTT", "spendNote"];
   function doneItem(id: string) {
@@ -1026,14 +1042,65 @@ export function startTracker(): () => void {
     const orig = videos.find((x) => x.id === id);
     const itemPart: Record<string, unknown> = {}; let spendTouched = false;
     for (const k in h) { if (SPEND_KEYS.indexOf(k) >= 0) spendTouched = true; else itemPart[k] = h[k]; }
-    delete held[id];
-    const plan = shiftPlan[id]; delete shiftPlan[id]; delete shiftPrompt[id];
-    if (Object.keys(itemPart).length) save(id, itemPart, itemPart.postDate ? plan : undefined);
+    const plan = shiftPlan[id];
+    const label = orig ? changeLabel(orig, itemPart, plan) : "";
+    delete held[id]; delete shiftPlan[id]; delete shiftPrompt[id];
+    if (Object.keys(itemPart).length) tracked(label, () => save(id, itemPart, itemPart.postDate ? plan : undefined));
     if (spendTouched && orig) {
       const v = { ...orig, ...h } as Item;
       submitSpend(v, num(v.spentIG), num(v.spentTT), String(v.spendNote || ""));
     }
     renderAll(true);
+  }
+  // ---- Undo: the database saves the items before and after each Done.
+  function tracked(label: string, run: () => Promise<void>) {
+    if (!sb) { run(); return; }
+    Promise.resolve(sb.rpc("undo_begin", { p_label: label })).then((r: any) => {
+      const gid = r && !r.error ? r.data : null; // before migration 009 there is simply no undo
+      return run().then(() => gid ? Promise.resolve(sb.rpc("undo_end", { p_id: gid })) : null);
+    }).then(() => reloadOne("undo")).catch(() => {});
+  }
+  const FIELD_NAME: Record<string, string> = { postDate: "post date", editDue: "edit due", stage: "stage", approvals: "approvals", dateLocked: "keep this date", boostStart: "boost start", boostDays: "boost days", reviewLink: "review link", releaseLink: "release link", notes: "notes", waiting: "waiting on", title: "name", dateTBC: "tentative", closeOk: "back to back" };
+  function changeLabel(orig: Item, part: Record<string, unknown>, plan?: Plan) {
+    const bits: string[] = [];
+    for (const k in part) {
+      const a = (orig as any)[k], b = part[k];
+      if (k === "postDate" || k === "editDue" || k === "boostStart") bits.push(FIELD_NAME[k] + " " + (a ? fmtShort(String(a)) : "none") + " → " + (b ? fmtShort(String(b)) : "none"));
+      else if (k === "stage" || k === "boostDays" || k === "waiting") bits.push(FIELD_NAME[k] + " " + (a || "–") + " → " + (b || "–"));
+      else bits.push(FIELD_NAME[k] || k);
+    }
+    let t = nameOf(orig) + ": " + bits.join(", ");
+    if (plan && plan.all && "postDate" in part) t += ", and the posts after it";
+    return t;
+  }
+  function renderUndo() {
+    let bar = $("undobar");
+    if (!bar) { bar = el("div", { id: "undobar", role: "status" }); document.body.appendChild(bar); }
+    bar.textContent = "";
+    const u = undoInfo, gone = u ? localStorage.getItem("undo-hidden") === String(u.id) : true;
+    if (!u || gone || !isCrew()) { bar.hidden = true; document.body.classList.remove("hasundo"); return; }
+    const who = String(u.actor_email || "").toLowerCase() === myEmail() ? "" : " (by " + personName(u.actor_email) + ")";
+    const b = el("button", { class: "btn prim small", type: "button", text: undoBusy ? "Undoing…" : "Undo" }); b.disabled = undoBusy;
+    b.addEventListener("click", () => doUndo(u.id, u.label));
+    const x = el("button", { class: "btn linkish", type: "button", text: "✕", "aria-label": "Hide" });
+    x.addEventListener("click", () => { localStorage.setItem("undo-hidden", String(u.id)); renderUndo(); });
+    bar.appendChild(el("span", { text: "Last change" + who + ": " + u.label }));
+    bar.appendChild(b); bar.appendChild(x);
+    bar.hidden = false; document.body.classList.add("hasundo");
+  }
+  function doUndo(gid: number, label: string) {
+    if (!sb || undoBusy) return;
+    undoBusy = true; renderUndo();
+    Promise.resolve(sb.rpc("undo_apply", { p_id: gid })).then((r: any) => {
+      undoBusy = false;
+      if (r.error) { toast(friendly(r.error)); reloadOne("undo"); return; }
+      const sk: any[] = (r.data && r.data.skipped) || [];
+      const why: Record<string, string> = { changed: "changed again since", boost: "its boost has started", deleted: "deleted" };
+      const seen: Record<string, boolean> = {}, kept: string[] = [];
+      sk.forEach((x) => { const key = x.id + x.why; if (seen[key]) return; seen[key] = true; const v = videos.find((y) => y.id === x.id); kept.push((v ? nameOf(v) : x.id) + " (" + (why[x.why] || x.why) + ")"); });
+      toast("Undone: " + label + "." + (kept.length ? " Left as is: " + kept.join(", ") + "." : ""));
+      loadAll();
+    }).catch(() => { undoBusy = false; renderUndo(); });
   }
   function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; delete closePrompt[id]; delete shiftPrompt[id]; delete shiftPlan[id]; renderAll(true); }
   const viewOf = (v: Item): Item => (held[v.id] ? ({ ...v, ...held[v.id] } as Item) : v);
@@ -1058,11 +1125,12 @@ export function startTracker(): () => void {
     const orig = videos.find((x) => x.id === v.id);
     delete shiftPlan[v.id]; delete shiftPrompt[v.id];
     if (orig && orig.postDate && val && val !== orig.postDate && laterPosts(v.id, orig.postDate).length) { shiftPrompt[v.id] = val; renderAll(true); return; }
+    if (orig && orig.postDate && val && val !== orig.postDate) shiftPlan[v.id] = { from: orig.postDate, days: dayDiff(val, orig.postDate), dues: shiftDues[v.id] !== false, all: false };
     afterShift(v, val);
   }
   function afterShift(v: Item, val: string) {
     if (val && pauseApplies(v, val)) { pausePrompt[v.id] = val; renderAll(true); return; }
-    if (shiftPlan[v.id]) applyPost(v, val); else checkApart(v, val);
+    if (shiftPlan[v.id] && shiftPlan[v.id].all) applyPost(v, val); else checkApart(v, val);
   }
   // A post the schedule never moves: kept date, allowed back-to-back, posted, or its boost has started.
   const fixedPost = (x: Item) => !!x.dateLocked || !!x.closeOk || rank(x.stage) >= 5 || !boostOpen(x);
@@ -1070,10 +1138,125 @@ export function startTracker(): () => void {
     return videos.filter((x) => typeOf(x) !== "asset" && x.postDate && x.id !== id && x.postDate >= from)
       .sort((a, b) => a.postDate.localeCompare(b.postDate) || nameOf(a).localeCompare(nameOf(b)));
   }
+  // Where posts will land after a change: the same rules as reflow_schedule
+  // in the database (free day between posts, no-post days, fixed posts stay).
+  function simSchedule(over: Record<string, string>, pin: string): Record<string, string> {
+    const order = (sid: string) => SERIES.findIndex((x) => x.id === sid);
+    const all = videos.filter((x) => typeOf(x) !== "asset" && (over[x.id] || x.postDate))
+      .map((x) => ({ v: x, d: over[x.id] || x.postDate, fixed: fixedPost(x) }));
+    const list = all.filter((p) => typeOf(p.v) !== "intro" || p.fixed);
+    const fixedDays = list.filter((p) => p.fixed && !p.v.closeOk).map((p) => p.d);
+    list.sort((a, b) => a.d.localeCompare(b.d) || (+(b.v.id === pin) - +(a.v.id === pin)) || (+b.fixed - +a.fixed) || order(a.v.series) - order(b.v.series) || a.v.id.localeCompare(b.v.id));
+    const out: Record<string, string> = {}; let prev = "";
+    list.forEach((p) => {
+      if (p.v.closeOk) { out[p.v.id] = p.d; return; }
+      let d = p.d;
+      if (!p.fixed) {
+        if (prev && dayDiff(d, prev) < 2) d = ymd(addDays(pd(prev), 2));
+        for (let i = 0; i < 200 && (isNoPost(d) || fixedDays.some((f) => Math.abs(dayDiff(d, f)) < 2)); i++) d = ymd(addDays(pd(d), 1));
+      }
+      out[p.v.id] = d; if (!prev || d > prev) prev = d;
+    });
+    all.filter((p) => typeOf(p.v) === "intro" && !p.fixed).forEach((p) => {
+      const first = list.filter((q) => q.v.series === p.v.series && isReel(q.v)).map((q) => out[q.v.id]).sort()[0];
+      out[p.v.id] = first || p.d;
+    });
+    return out;
+  }
+  // "Pressing Done will…": everything a change affects, shown above the Done button.
+  function fillEffects(box: any, id: string) {
+    const orig = videos.find((x) => x.id === id), h = held[id]; if (!orig || !h) return;
+    const view = { ...orig, ...h } as Item, plan = shiftPlan[id], tk = ymd(today());
+    const lines: Kid[] = [], warns: string[] = [];
+    const more = (arr: string[], max: number) => arr.length > max ? arr.slice(0, max).concat("and " + (arr.length - max) + " more") : arr;
+    if ("postDate" in h) {
+      const nd = String(h.postDate || ""), od = orig.postDate;
+      lines.push("Post date: " + (od ? fmt(od) : "none") + " → " + (nd ? fmt(nd) : "none") + ".");
+      if (nd) {
+        const days = plan ? plan.days : 0, over: Record<string, string> = {}; over[id] = nd;
+        const moving = plan && plan.all ? laterPosts(id, plan.from).filter((x) => !fixedPost(x)) : [];
+        moving.forEach((x) => { over[x.id] = ymd(addDays(pd(x.postDate), days)); });
+        const sim = simSchedule(over, id);
+        if (moving.length) lines.push(moving.length + (moving.length === 1 ? " post" : " posts") + " after it move " + Math.abs(days) + (Math.abs(days) === 1 ? " day " : " days ") + (days > 0 ? "later" : "earlier") + ", with their planned boosts.");
+        const pushed = videos.filter((x) => x.id !== id && sim[x.id] && sim[x.id] !== (over[x.id] || x.postDate))
+          .map((x) => nameOf(x) + " is pushed " + fmtShort(over[x.id] || x.postDate) + " → " + fmtShort(sim[x.id]) + " to keep a free day.");
+        more(pushed, 6).forEach((t) => lines.push(t));
+        if (sim[id] && sim[id] !== nd) warns.push(nameOf(orig) + " itself will land on " + fmt(sim[id]) + ", not " + fmt(nd) + ", to keep a free day after the post before it.");
+        // Edit due dates
+        const dues: string[] = [];
+        [orig, ...moving].forEach((x) => {
+          if (!x.editDue || isApproved(x)) return;
+          let d = x.editDue; const post = sim[x.id] || over[x.id] || x.postDate;
+          if (days > 0 && plan && plan.dues) d = ymd(addDays(pd(d), days));
+          if (post && dayDiff(post, d) < 2 && d > tk) { const c = ymd(addDays(pd(post), -2)); d = c < tk ? tk : c; }
+          if (d !== x.editDue) dues.push((x.id === id ? "Edit due" : "Edit due for " + nameOf(x)) + ": " + fmtShort(x.editDue) + " → " + fmtShort(d));
+        });
+        more(dues, 4).forEach((t) => lines.push(t + (t.indexOf("and ") === 0 ? " edit due dates move." : ".")));
+        if (dues.length) lines.push("The editor gets an alert for each changed due date.");
+        if (days > 0 && [orig, ...moving].some((x) => x.editDue && !isApproved(x))) {
+          const c = el("input", { type: "checkbox" }); c.checked = !plan || plan.dues;
+          c.addEventListener("change", () => { shiftDues[id] = c.checked; if (shiftPlan[id]) shiftPlan[id].dues = c.checked; showDone(id); });
+          lines.push(el("label", { class: "keep" }, [c, "Move edit due dates " + days + (days === 1 ? " day" : " days") + " later with the posts (videos not yet approved)"]));
+        }
+        // Assets that must be ready before the first or last reel
+        const series = new Set([orig.series, ...moving.map((x) => x.series)]);
+        videos.filter((a) => typeOf(a) === "asset" && series.has(a.series) && (a.neededFor === "first" || a.neededFor === "last") && rank(a.stage) < 3).forEach((a) => {
+          const ds = videos.filter((x) => x.series === a.series && isReel(x) && (sim[x.id] || x.postDate)).map((x) => sim[x.id] || x.postDate).sort();
+          if (!ds.length) return;
+          let d = ymd(addDays(pd(a.neededFor === "first" ? ds[0] : ds[ds.length - 1]), -2));
+          while (isNoPost(d)) d = ymd(addDays(pd(d), -1));
+          if (effDue(a) && effDue(a) > d) lines.push(nameOf(a) + " is due earlier: " + fmtShort(effDue(a)) + " → " + fmtShort(d) + ".");
+        });
+        // Numbers in the series
+        if (isReel(orig)) {
+          const mine = videos.filter((x) => x.series === orig.series && isReel(x) && (sim[x.id] || x.postDate));
+          const now = numbering(), after: Record<string, number> = {};
+          mine.slice().sort((a, b) => (sim[a.id] || a.postDate).localeCompare(sim[b.id] || b.postDate) || (a.id > b.id ? 1 : -1)).forEach((x, i) => { after[x.id] = i + 1; });
+          const sw = mine.filter((x) => after[x.id] !== now[x.id]);
+          if (sw.length) warns.push("The order changes, so the numbers swap: " + sw.map((x) => nameOf(x) + " becomes " + (seriesOf(x.series)?.short || "") + " " + after[x.id]).join(", ") + ".");
+        }
+        if (nd < tk) warns.push(fmt(nd) + " has already passed.");
+        if (!isApproved(view) && dayDiff(nd, tk) <= 2 && nd >= tk) warns.push("It posts " + fmt(nd) + " but isn't approved yet.");
+        if (isBoosted(view)) lines.push("Boost: " + fmtShort(effStart(view)) + " – " + fmtShort(boostEnd(view)) + ".");
+      }
+    }
+    if ("editDue" in h) {
+      lines.push("Edit due: " + (orig.editDue ? fmtShort(orig.editDue) : "none") + " → " + (h.editDue ? fmtShort(String(h.editDue)) : "none") + ". The editor gets an alert.");
+      if (h.editDue && view.postDate && !isApproved(view) && dayDiff(view.postDate, String(h.editDue)) < 2) warns.push("That leaves less than 2 days between the edit and posting (" + fmt(view.postDate) + ") for review and approval.");
+      if (h.editDue && String(h.editDue) < tk) warns.push("The new edit due date has already passed.");
+    }
+    if ("stage" in h) {
+      const a = orig.stage || "Editing", b = String(h.stage);
+      lines.push("Stage: " + a + " → " + b + ".");
+      if (rank(b) >= 5 && rank(a) < 5) lines.push("Its post date becomes fixed: the schedule won't move it any more.");
+      if (rank(b) < 5 && rank(a) >= 5) lines.push("Its post date can move again with the schedule.");
+      if (rank(b) < 3 && rank(a) >= 3) warns.push("It's no longer approved. The poster won't see it as ready.");
+      if (rank(b) >= 5 && view.postDate && view.postDate > tk) warns.push("Marked " + b + ", but the post date (" + fmt(view.postDate) + ") hasn't come yet.");
+      if (b === "Boosted" && !isBoosted(view)) warns.push("Marked Boosted, but this reel has no boost days.");
+    }
+    if ("approvals" in h) {
+      const o = orig.approvals || {}, n = (h.approvals || {}) as Record<string, boolean>, ch: string[] = [];
+      Object.keys({ ...o, ...n }).forEach((k) => { if (!!o[k] !== !!n[k]) ch.push(k + (n[k] ? " ticked" : " unticked")); });
+      if (ch.length) lines.push("Approvals: " + ch.join(", ") + ".");
+    }
+    if ("dateLocked" in h) lines.push(h.dateLocked ? "Keep this date: the schedule won't move it when other posts shift." : "Date unlocked: the schedule may move it again.");
+    if ("boostStart" in h || "boostDays" in h) lines.push(isBoosted(view) ? "Boost: " + fmtShort(effStart(view)) + " – " + fmtShort(boostEnd(view)) + " (" + num(view.boostDays) + " days)." : "No boost.");
+    if ("reviewLink" in h) lines.push(h.reviewLink ? "SBM gets an alert: the video is ready to review." : "Review link removed.");
+    if ("releaseLink" in h) lines.push(h.releaseLink ? "The poster gets an alert: the final video is ready." : "Release-ready link removed.");
+    if ("closeOk" in h) lines.push(h.closeOk ? "Allowed to post right next to another post." : "Back to the free-day rule.");
+    if ("dateTBC" in h) lines.push(h.dateTBC ? "Marked tentative." : "No longer tentative.");
+    if (SPEND_KEYS.some((k) => k in h)) lines.push("Spend is sent for checking. The super admin gets an alert.");
+    const rest = ["notes", "waiting", "title"].filter((k) => k in h).map((k) => FIELD_NAME[k]);
+    if (rest.length) lines.push("Also changes: " + rest.join(", ") + ".");
+    if (!lines.length && !warns.length) return;
+    box.appendChild(el("div", { class: "fxh", text: "Pressing Done will:" }));
+    box.appendChild(el("ul", { class: "fxlist" }, lines.map((t) => el("li", {}, [t]))));
+    warns.forEach((t) => box.appendChild(el("div", { class: "fxwarn", text: "⚠ " + t })));
+  }
   function chooseShift(v: Item, val: string, yes: boolean) {
     const orig = videos.find((x) => x.id === v.id);
     delete shiftPrompt[v.id];
-    if (yes && orig && orig.postDate) shiftPlan[v.id] = { from: orig.postDate, days: dayDiff(val, orig.postDate), dues: shiftDues[v.id] !== false };
+    if (orig && orig.postDate) shiftPlan[v.id] = { from: orig.postDate, days: dayDiff(val, orig.postDate), dues: shiftDues[v.id] !== false, all: yes };
     else delete shiftPlan[v.id];
     afterShift(v, val);
   }
@@ -1089,12 +1272,6 @@ export function startTracker(): () => void {
     if (moving.length > 8) shown.push(el("li", { class: "t-muted", text: "and " + (moving.length - 8) + " more" }));
     if (shown.length) kids.push(el("ul", { class: "confirmlist" }, shown));
     if (stay.length) kids.push(el("span", { class: "hint t-muted", text: "Staying put (fixed): " + stay.map((x) => nameOf(x) + " (" + fmtShort(x.postDate) + ")").join(", ") + "." }));
-    const hasDue = [orig, ...moving].some((x) => x.editDue && rank(x.stage) < 3);
-    if (moving.length && hasDue) {
-      const c = el("input", { type: "checkbox" }); c.checked = shiftDues[v.id] !== false;
-      c.addEventListener("change", () => { shiftDues[v.id] = c.checked; });
-      kids.push(el("label", { class: "keep" }, [c, "Move their edit due dates " + dn + " too (only videos not yet approved)"]));
-    }
     if (moving.length) {
       const y = el("button", { class: "btn prim", type: "button", text: "Yes, move all " + (moving.length + 1) }); y.addEventListener("click", () => chooseShift(v, val, true));
       kids.push(y);
@@ -1102,7 +1279,7 @@ export function startTracker(): () => void {
     const o = el("button", { class: moving.length ? "btn" : "btn prim", type: "button", text: "Only move " + nameOf(v) }); o.addEventListener("click", () => chooseShift(v, val, false));
     const c2 = el("button", { class: "btn", type: "button", text: "Cancel" }); c2.addEventListener("click", () => { delete shiftPrompt[v.id]; renderAll(true); });
     kids.push(o, c2);
-    kids.push(el("span", { class: "hint t-muted", text: "Either way, posts keep a free day between them and skip no-post days. Nothing saves until you press Done." }));
+    kids.push(el("span", { class: "hint t-muted", text: "Either way, posts keep a free day between them and skip no-post days. You'll see everything that changes above the Done button before anything saves." }));
     return el("div", { class: "prompt dayapart", role: "alert" }, kids);
   }
   function checkApart(v: Item, val: string) {
@@ -1221,7 +1398,7 @@ export function startTracker(): () => void {
     if (shiftPrompt[v.id]) { const sbx = shiftBox(v, shiftPrompt[v.id]); if (sbx) h.appendChild(sbx); }
     if (pausePrompt[v.id]) {
       const val = pausePrompt[v.id];
-      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => { delete pausePrompt[v.id]; if (shiftPlan[v.id]) applyPost(v, val); else checkApart(v, val); });
+      const y = el("button", { class: "btn danger", type: "button", text: "Yes, keep " + fmtShort(val) }); y.addEventListener("click", () => { delete pausePrompt[v.id]; if (shiftPlan[v.id] && shiftPlan[v.id].all) applyPost(v, val); else checkApart(v, val); });
       const n = el("button", { class: "btn", type: "button", text: "No" }); n.addEventListener("click", () => { delete pausePrompt[v.id]; renderAll(true); });
       h.appendChild(el("div", { class: "prompt" }, [fmt(val) + " is in the pause (" + pauseText() + "). Post then anyway?", y, n]));
     }
@@ -1369,7 +1546,8 @@ export function startTracker(): () => void {
     if (held[v.id]) box.classList.add("dirty");
     const dn = el("button", { class: "btn prim", type: "button", text: "Done" }); dn.addEventListener("click", () => doneItem(v.id));
     const cx = el("button", { class: "btn", type: "button", text: "Cancel" }); cx.addEventListener("click", () => cancelItem(v.id));
-    const bar = el("div", { class: "donebar", id: "done-" + v.id }, [el("span", { class: "t-muted", text: "Unsaved changes to " + nameOf(v) + "." }), dn, cx]);
+    const fx = el("div", { class: "effects", id: "fx-" + v.id }); if (held[v.id]) fillEffects(fx, v.id);
+    const bar = el("div", { class: "donebar", id: "done-" + v.id }, [fx, el("span", { class: "t-muted", text: "Unsaved changes to " + nameOf(v) + "." }), dn, cx]);
     bar.hidden = !held[v.id];
     const doneBar = bar;
     if (w0) body.appendChild(el("div", { class: "warnline", text: "Warning: " + w0 }));
@@ -1595,6 +1773,7 @@ export function startTracker(): () => void {
     if (!force && typing()) { pending = true; return; }
     pending = false; cache = {};
     if (role) { renderTiles(); renderNext(); renderAlerts(); }
+    renderUndo();
     renderReviews();
     if (isCrew()) { renderDue(); renderTodo(); }
     renderCalendar();
@@ -1763,7 +1942,7 @@ export function startTracker(): () => void {
   }
   function afterRole() {
     if (disposed) return;
-    loaded = false; held = {}; confirming = {}; unlocking = {}; pausePrompt = {};
+    loaded = false; held = {}; confirming = {}; unlocking = {}; pausePrompt = {}; shiftPrompt = {}; shiftPlan = {}; closePrompt = {}; undoInfo = null;
     if (!isAdmin()) teamOpen = false;
     layout(); renderAuthBar(); renderTeam(); setStatus(); subscribe(); loadAll(); renderAll(true);
   }
@@ -1818,6 +1997,7 @@ export function startTracker(): () => void {
     document.removeEventListener("keydown", onDialogKey);
     window.removeEventListener("beforeunload", onLeave);
     clearInterval(pollTimer); clearTimeout(toastTimer);
+    const ub = $("undobar"); if (ub) ub.remove(); document.body.classList.remove("hasundo");
     Object.keys(reloadTimers).forEach((k) => clearTimeout(reloadTimers[k]));
     if (authSub) authSub.unsubscribe();
     if (channel && sb) sb.removeChannel(channel);

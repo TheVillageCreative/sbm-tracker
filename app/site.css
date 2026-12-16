@@ -174,3 +174,18 @@ button.sphead:focus-visible{outline:2px solid var(--s);outline-offset:3px;border
 .spgroup.open .sphead .chev{transform:rotate(90deg)}
 .spflags{display:flex;gap:6px;flex-wrap:wrap}
 .t-amber{color:#b45309;font-weight:600}
+
+/* "Pressing Done will…" above the Done button */
+.donebar .effects{flex-basis:100%;font-size:13px;font-weight:400}
+.donebar .effects:empty{display:none}
+.donebar .effects .fxh{font-weight:700;margin-bottom:2px}
+.donebar .effects .fxlist{margin:0 0 6px;padding-left:18px}
+.donebar .effects .fxlist li{margin:2px 0}
+.donebar .effects .keep{font-weight:400;margin:0}
+.donebar .effects .fxwarn{color:var(--red,#b42318);font-weight:600;margin:3px 0}
+/* Undo bar */
+#undobar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;max-width:min(720px,94vw);padding:8px 10px 8px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.15);z-index:8;font-size:13px}
+#undobar[hidden]{display:none}
+#undobar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.hasundo #toast{bottom:76px}
+body.hasundo .donebar{bottom:70px}
