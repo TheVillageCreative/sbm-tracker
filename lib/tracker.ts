@@ -217,9 +217,17 @@ export function startTracker(): () => void {
   }
 
   /* boosts live at once */
+  // Counts boosts as they will be once pending changes are saved: a post with
+  // "move the posts after it too" chosen shifts those posts in the count as well.
   function liveOn(day: Date, exceptId: string | null) {
     let n = 0;
-    videos.forEach((v) => { if (v.id === exceptId || !isBoosted(v)) return; const k = Math.round((day.getTime() - pd(effStart(v)).getTime()) / 86400000); if (k >= 0 && k < num(v.boostDays)) n++; });
+    const plans = Object.keys(shiftPlan).filter((id) => held[id] && held[id].postDate).map((id) => ({ id, ...shiftPlan[id] }));
+    videos.forEach((v) => {
+      if (v.id === exceptId || !isBoosted(v)) return;
+      let start = pd(effStart(v));
+      plans.forEach((p) => { if (v.id !== p.id && v.postDate && v.postDate >= p.from && !fixedPost(v)) start = addDays(start, p.days); });
+      const k = Math.round((day.getTime() - start.getTime()) / 86400000); if (k >= 0 && k < num(v.boostDays)) n++;
+    });
     return n;
   }
   function warnFor(v: Item) {
