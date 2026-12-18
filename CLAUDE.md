@@ -56,14 +56,14 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
 6. **Don't run `next build` while `next dev` is running.** It breaks `.next` and the page freezes. Check types with `npx tsc --noEmit`.
 7. Write for non-technical users: plain words, short sentences.
 
-## Scheduling rules (built into the DB, see migrations 004 to 007)
+## Scheduling rules (built into the DB, see migrations 004 to 010)
 - Posts keep **one free day between them**. `reflow_schedule()` pushes later posts forward when one is added or moved.
 - **Moving a post asks first (migration 008):** "Move the posts after it by the same number of days too?" Yes calls `shift_schedule()`. That moves every non-fixed post or intro on or after the old date, plus planned boosts and, if ticked, the edit due dates of videos not yet approved. Then it runs `reflow_schedule()`. No keeps today's behaviour, where only clashes push later posts.
   - Fixed items never move: "Keep this date", posted, boost started, or `close_ok`.
   - Only a super admin can break the rule for one post ("Post anyway" sets `close_ok`).
 - **No-post days:** 25, 26 and 31 Dec 2026; 1 and 2 Jan 2027.
 - **Money Model 1 stays on 23 Dec.**
-- An intro posts the same day as its series' first reel.
+- **An intro posts the day before its series' first reel** (migration 010). Reel 1 follows the next day, then the usual free day. The intro keeps a free day after the post before it. Intros are never moved into the past: if the day before Reel 1 has gone, the intro stays on Reel 1's day.
 - Assets with "Needed before" (first or last reel) stay due at least 2 days before that reel.
 - Boost lifecycle: none → planned → running → awaiting spend → submitted (poster pressed Done) → locked (super admin). Card edits are held until **Done**.
 
@@ -117,4 +117,7 @@ First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
   - Approved videos are never touched. Function `move_post()` (replaces the 008 call; the site falls back to 008 if 009 isn't run).
 - **"Pressing Done will…"** above the Done button lists everything a change affects. That covers moved and pushed posts, due dates, assets, boosts and alerts. Warnings cover: number swap, date passed, not approved yet, under 2 days between edit and post, Posted before the post date.
 
-### 5. (next idea)
+### 5. Intro the day before Reel 1 (migration 010) — built locally, not pushed
+Running 010 also re-runs the schedule once. On LIVE that moves the Tommaso intro from 12 Jan to Mon 11 Jan. Bank visits (intro and Reel 1 on 18 Dec, today when built) stay as they are.
+
+### 6. (next idea)

@@ -523,7 +523,7 @@ export function startTracker(): () => void {
     const v = videos.find((x) => x.id === e.item_id); markSeen([e.id]); if (!v) return;
     if (e.kind === "review_ready" || e.kind === "comment_added" || !isCrew()) openReview(v); else jump(v);
   }
-  // Posts keep a free day between them. Intros share a day with their series' first reel.
+  // Posts keep a free day between them. An intro posts the day before its series' first reel.
   function clashWith(series: string, type: string, day: string, exceptId?: string): Item[] {
     if (!day) return [];
     return videos.filter((x) => typeOf(x) !== "asset" && x.postDate && x.id !== exceptId && Math.abs(dayDiff(x.postDate, day)) < 2
@@ -560,7 +560,7 @@ export function startTracker(): () => void {
     const s = seriesOf(sid); if (!s || !isAdmin()) return;
     const rs = videos.filter((x) => x.series === sid && isReel(x) && x.postDate).sort((a, b) => a.postDate.localeCompare(b.postDate));
     const f: Record<string, any> = {
-      title: "", postDate: type === "reel" ? nextFreeDay(rs.length ? rs[rs.length - 1].postDate : ymd(addDays(today(), -2))) : type === "intro" ? (rs[0]?.postDate || "") : "",
+      title: "", postDate: type === "reel" ? nextFreeDay(rs.length ? rs[rs.length - 1].postDate : ymd(addDays(today(), -2))) : type === "intro" ? (rs[0]?.postDate ? ymd(addDays(pd(rs[0].postDate), -1)) : "") : "",
       boostDays: s.days, collab: s.collab, editDue: "", neededFor: "first", notes: "", tentative: false,
     };
     if (type === "asset") f.editDue = suggestDue(sid, "first");
@@ -579,7 +579,7 @@ export function startTracker(): () => void {
       const w = el("div", { class: "pad authbox panel dlg", role: "dialog", "aria-modal": "true", "aria-labelledby": "dlg-h" });
       const x = el("button", { class: "closex", type: "button", "aria-label": "Close", text: "×" }); x.addEventListener("click", closeDialog); w.appendChild(x);
       w.appendChild(el("h2", { class: "sec-h", id: "dlg-h", text: "Add " + (type === "asset" ? "an asset" : "a " + kind) + " to " + s.name }));
-      w.appendChild(el("p", { class: "sub", text: type === "asset" ? "Assets are internal pieces (credits, intros, outros) that go inside the reels. They're never posted on their own." : type === "intro" ? "The intro posts on the same day as the series' first reel, with no collab and no boost." : "Fill in the details, then press Done. You'll get one more check before it's added." }));
+      w.appendChild(el("p", { class: "sub", text: type === "asset" ? "Assets are internal pieces (credits, intros, outros) that go inside the reels. They're never posted on their own." : type === "intro" ? "The intro posts the day before the series' first reel, with no collab and no boost. Reel 1 follows the next day." : "Fill in the details, then press Done. You'll get one more check before it's added." }));
       const form = el("form", { class: "dlgform" });
       if (type === "asset") {
         const t1 = inp("title", "text", { required: "required", placeholder: "e.g. Bank visit end credit" });
@@ -647,7 +647,7 @@ export function startTracker(): () => void {
         if (f.closeOk) lines.push("Posts right next to another post on purpose. The free-day rule is broken for this reel only.");
         else if (clash) lines.push("Later posts will move along to keep a free day between posts.");
       }
-      if (type === "intro") lines.push(f.postDate ? "Posts " + fmt(f.postDate) + ", with " + s.short + "'s first reel" : "Posts with the first reel");
+      if (type === "intro") lines.push(f.postDate ? "Posts " + fmt(f.postDate) + ", the day before " + s.short + "'s first reel" : "Posts the day before the first reel");
       if (type === "asset") lines.push("Due " + fmt(f.editDue) + (f.neededFor ? ", before the " + f.neededFor + " " + s.short + " reel" : ""));
       if (type !== "asset" && f.editDue) lines.push("Edit due " + fmt(f.editDue));
       if (f.tentative) lines.push("The due date is marked tentative");
@@ -665,7 +665,7 @@ export function startTracker(): () => void {
     const s = seriesOf(sid); if (!sb || !s || !isAdmin()) { toast("Only a super admin can add items."); return; }
     const mine = videos.filter((v) => v.series === sid && isReel(v)).sort((a, b) => (a.postDate || "").localeCompare(b.postDate || ""));
     const last = mine.length ? mine[mine.length - 1].postDate : ymd(today());
-    const date = type === "asset" ? "" : f.postDate || (type === "intro" ? (mine.length ? mine[0].postDate : ymd(today())) : ymd(addDays(pd(last), 2)));
+    const date = type === "asset" ? "" : f.postDate || (type === "intro" ? (mine.length ? ymd(addDays(pd(mine[0].postDate), -1)) : ymd(today())) : ymd(addDays(pd(last), 2)));
     const id = sid + "-" + Date.now().toString(36);
     const d = {
       id, series: sid, type, title: type === "asset" ? String(f.title || "New asset").trim() : "", postDate: date, editDue: f.editDue || "", dateTBC: !!f.tentative, neededFor: type === "asset" ? (f.neededFor ?? "first") : "",
@@ -820,7 +820,7 @@ export function startTracker(): () => void {
     const bars = "Boosts run as bars from start to end: outlined while planned, solid while running, faded once ended.";
     if (!role) return "Each reel and intro sits on the day it posts, with a dot for its series. Intros have a dashed outline. " + bars + " Striped days have no posts.";
     let t = "Each reel and intro sits on the day it posts, coloured by its stage, with a dot for its series. Intros have a dashed outline." + (isCrew() ? " Click one to jump to it." : "") + " " + bars;
-    if (isCrew()) t += " Posts keep one free day between them: moving or adding one pushes the later ones along, around any post marked Keep this date, and each intro posts with its series' first reel.";
+    if (isCrew()) t += " Posts keep one free day between them: moving or adding one pushes the later ones along, around any post marked Keep this date, and each intro posts the day before its series' first reel.";
     if (isCrew()) t += " At the bottom of a day, ✎ counts edits due that day (red once overdue), and the boost line shows how many boosts are running (orange above the limit).";
     return t + " Striped days have no posts (" + noPostText() + ").";
   }
@@ -1157,20 +1157,28 @@ export function startTracker(): () => void {
     const list = all.filter((p) => typeOf(p.v) !== "intro" || p.fixed);
     const fixedDays = list.filter((p) => p.fixed && !p.v.closeOk).map((p) => p.d);
     list.sort((a, b) => a.d.localeCompare(b.d) || (+(b.v.id === pin) - +(a.v.id === pin)) || (+b.fixed - +a.fixed) || order(a.v.series) - order(b.v.series) || a.v.id.localeCompare(b.v.id));
-    const out: Record<string, string> = {}; let prev = "";
+    const out: Record<string, string> = {}; let prev = ""; const tk = ymd(today());
+    // A movable intro posts the day before its series' first reel (never in the past).
+    const intros = all.filter((p) => typeOf(p.v) === "intro" && !p.fixed);
+    const firstReel: Record<string, string> = {};
+    list.forEach((p) => { if (isReel(p.v) && !firstReel[p.v.series]) firstReel[p.v.series] = p.v.id; });
+    const bad = (d: string) => isNoPost(d) || fixedDays.some((f) => Math.abs(dayDiff(d, f)) < 2);
     list.forEach((p) => {
       if (p.v.closeOk) { out[p.v.id] = p.d; return; }
       let d = p.d;
+      const intro = firstReel[p.v.series] === p.v.id ? intros.find((q) => q.v.series === p.v.series) : undefined;
+      let lead = 0;
       if (!p.fixed) {
-        if (prev && dayDiff(d, prev) < 2) d = ymd(addDays(pd(prev), 2));
-        for (let i = 0; i < 200 && (isNoPost(d) || fixedDays.some((f) => Math.abs(dayDiff(d, f)) < 2)); i++) d = ymd(addDays(pd(d), 1));
+        lead = intro && ymd(addDays(pd(p.d), -1)) >= tk ? 1 : 0;
+        if (prev && dayDiff(d, prev) - lead < 2) d = ymd(addDays(pd(prev), 2 + lead));
+        for (let i = 0; i < 200 && (bad(d) || (lead && bad(ymd(addDays(pd(d), -1))))); i++) d = ymd(addDays(pd(d), 1));
+      } else if (intro) {
+        const b = ymd(addDays(pd(d), -1)); lead = b >= tk && !isNoPost(b) ? 1 : 0;
       }
       out[p.v.id] = d; if (!prev || d > prev) prev = d;
+      if (intro) out[intro.v.id] = ymd(addDays(pd(d), -lead));
     });
-    all.filter((p) => typeOf(p.v) === "intro" && !p.fixed).forEach((p) => {
-      const first = list.filter((q) => q.v.series === p.v.series && isReel(q.v)).map((q) => out[q.v.id]).sort()[0];
-      out[p.v.id] = first || p.d;
-    });
+    intros.forEach((p) => { if (!out[p.v.id]) out[p.v.id] = p.d; });
     return out;
   }
   // "Pressing Done will…": everything a change affects, shown above the Done button.
@@ -1332,7 +1340,7 @@ export function startTracker(): () => void {
       const follows = t === "intro" && videos.some((x) => x.series === v.series && isReel(x) && x.postDate);
       const pi = inputOf(v, "postDate", "date", { label: "Post date", disabled: !canField("postDate", v) || frozen || follows, onchange: (val) => setPost(v, val) });
       const fst = boostState(v);
-      const ph = frozen ? (fst === "running" ? "Fixed: the boost is running" : fst === "locked" ? "Fixed: spend is locked" : "Fixed: the boost has ended") : follows ? "Posts with " + (seriesOf(v.series)?.short || "") + " 1" : "";
+      const ph = frozen ? (fst === "running" ? "Fixed: the boost is running" : fst === "locked" ? "Fixed: spend is locked" : "Fixed: the boost has ended") : follows ? "Posts the day before " + (seriesOf(v.series)?.short || "") + " 1" : "";
       const pl = lab("Post date", pi, ph ? el("span", { class: "hint t-muted", text: ph }) : null);
       if (!follows) {
         const kc = el("input", { type: "checkbox" }); kc.checked = !!v.dateLocked;
