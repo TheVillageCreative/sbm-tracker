@@ -63,7 +63,7 @@ A tracker for Ajuma's reels for SBM Bank, December 2026 to February 2027. It cov
   - Only a super admin can break the rule for one post ("Post anyway" sets `close_ok`).
 - **No-post days:** 25, 26 and 31 Dec 2026; 1 and 2 Jan 2027.
 - **Money Model 1 stays on 23 Dec.**
-- **An intro posts the day before its series' first reel** (migration 010). Reel 1 follows the next day, then the usual free day. The intro keeps a free day after the post before it. Intros are never moved into the past: if the day before Reel 1 has gone, the intro stays on Reel 1's day.
+- **An intro posts the day before its series' first reel** (migration 010). Reel 1 follows the next day, then the usual free day. The intro keeps a free day after the post before it. Intros are never moved into the past: if Reel 1 is today or later and the day before has gone, Reel 1 moves on (intro today, Reel 1 tomorrow). A series whose Reel 1 is already past is left alone.
 - Assets with "Needed before" (first or last reel) stay due at least 2 days before that reel.
 - Boost lifecycle: none → planned → running → awaiting spend → submitted (poster pressed Done) → locked (super admin). Card edits are held until **Done**.
 
@@ -118,6 +118,6 @@ First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
 - **"Pressing Done will…"** above the Done button lists everything a change affects. That covers moved and pushed posts, due dates, assets, boosts and alerts. Warnings cover: number swap, date passed, not approved yet, under 2 days between edit and post, Posted before the post date.
 
 ### 5. Intro the day before Reel 1 (migration 010) — built locally, not pushed
-Running 010 also re-runs the schedule once. On LIVE that moves the Tommaso intro from 12 Jan to Mon 11 Jan. Bank visits (intro and Reel 1 on 18 Dec, today when built) stay as they are.
+Running 010 also re-runs the schedule once. On LIVE (18 Dec): Bank visit intro stays 18 Dec (today), Bank visit 1 → 19 Dec, Bank visit 2 → 21 Dec; Tommaso intro → Mon 11 Jan.
 
 ### 6. (next idea)

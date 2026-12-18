@@ -4,9 +4,10 @@
 -- Now:    intro on day X, Reel 1 on day X+1, then the usual free day
 --         between posts. The intro itself keeps a free day after the post
 --         before it.
--- Never moves an intro into the past: if the day before Reel 1 has already
--- gone, the intro stays on Reel 1's day. Fixed posts (posted, kept date,
--- boost started) never move. Same as 007 otherwise.
+-- Never moves an intro into the past: if Reel 1 is today or later and the
+-- day before it has gone, Reel 1 moves on (intro today, Reel 1 tomorrow).
+-- A series whose Reel 1 is already in the past is left alone. Fixed posts
+-- (posted, kept date, boost started) never move. Same as 007 otherwise.
 --
 -- At the end it runs the schedule once, so upcoming intros move to the day
 -- before their first reel. Safe to run twice.
@@ -50,7 +51,8 @@ begin
     has_intro := exists (select 1 from public.items i where i.id = any(r.ids) and i.type = 'intro'
                            and i.id <> r.slot and not public.item_is_fixed(i.id));
     if not r.is_fixed then
-      lead := case when has_intro and r.slot_date - 1 >= today then 1 else 0 end;
+      lead := case when has_intro and r.slot_date >= today then 1 else 0 end;
+      if lead = 1 and d < today + 1 then d := today + 1; end if;
       if prev is not null and d - lead < prev + 2 then d := prev + 2 + lead; end if;
       loop
         exit when not (

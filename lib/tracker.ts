@@ -1169,7 +1169,8 @@ export function startTracker(): () => void {
       const intro = firstReel[p.v.series] === p.v.id ? intros.find((q) => q.v.series === p.v.series) : undefined;
       let lead = 0;
       if (!p.fixed) {
-        lead = intro && ymd(addDays(pd(p.d), -1)) >= tk ? 1 : 0;
+        lead = intro && p.d >= tk ? 1 : 0;
+        if (lead && d <= tk) d = ymd(addDays(pd(tk), 1));
         if (prev && dayDiff(d, prev) - lead < 2) d = ymd(addDays(pd(prev), 2 + lead));
         for (let i = 0; i < 200 && (bad(d) || (lead && bad(ymd(addDays(pd(d), -1))))); i++) d = ymd(addDays(pd(d), 1));
       } else if (intro) {
