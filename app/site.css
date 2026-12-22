@@ -189,3 +189,19 @@ button.sphead:focus-visible{outline:2px solid var(--s);outline-offset:3px;border
 #undobar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.hasundo #toast{bottom:76px}
 body.hasundo .donebar{bottom:70px}
+
+/* Phones: "Needs you", "Edits due" and "Coming up to post" rows in two lines.
+   Line 1: date, series dot, name, buttons on the right.
+   Line 2: stage, status (e.g. "Due today"), then who it's waiting on. */
+@media (max-width:600px){
+  :is(#todolist,#duelist,#nextlist) .nrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:9px 0}
+  :is(#todolist,#duelist,#nextlist) :is(.t,.todoacts){display:contents}
+  :is(#todolist,#duelist,#nextlist) .nrow>.d{order:1;flex:none;font-size:13.5px}
+  :is(#todolist,#duelist,#nextlist) .t>.sd{order:2;flex:none}
+  :is(#todolist,#duelist,#nextlist) .t>span:not(.sd):not(.pill):not(.tag){order:2;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  :is(#todolist,#duelist,#nextlist) .todoacts>.btn{order:3;flex:none}
+  :is(#todolist,#duelist,#nextlist) .nrow::before{content:"";order:4;flex-basis:100%;height:0}
+  :is(#todolist,#duelist,#nextlist) :is(.t>.pill,.t>.tag,.todoacts>:not(.btn)){order:5;flex:none;font-size:12.5px}
+  :is(#todolist,#duelist,#nextlist) .todoacts>:not(.btn):not(.pill)::after{content:"\00b7";margin-left:8px;color:var(--muted);font-weight:400}
+  :is(#todolist,#duelist,#nextlist) .nrow>.w{order:6;flex:1 1 0;min-width:0}
+}
