@@ -121,6 +121,8 @@ export function startTracker(): () => void {
   let openReviews: Record<string, boolean> = {};
   let openBudget: Record<string, boolean> = {};
   let closePrompt: Record<string, string> = {};
+  // Posts whose "Keep this date" is unticked along with a move, so they can make room.
+  let unlockAlso: Record<string, string[]> = {};
   const rvBlocks: Record<string, { box: any; head: any; frame: any; rest: any; url: string }> = {};
   let role: Role | null = null;
   let user: any = null;
@@ -376,20 +378,32 @@ export function startTracker(): () => void {
   // ---------------------------------------------------------------------------
   // Saving
   // ---------------------------------------------------------------------------
-  function save(id: string, obj: Record<string, unknown>, shift?: Plan): Promise<void> {
+  function save(id: string, obj: Record<string, unknown>, shift?: Plan, why?: string): Promise<void> {
     if (!sb || !isCrew()) { toast("You can only view this tracker."); return Promise.resolve(); }
     const row = itemToRow(obj);
     const r = itemRows.find((x) => x.id === id); if (r) Object.assign(r, row);
     rebuild(); renderAll();
     return Promise.resolve(sb.from("items").update(row).eq("id", id).select("id")).then((res): any => {
       if (res.error || !res.data || !res.data.length) { toast(res.error ? friendly(res.error) : "That change wasn't saved. Your role can't change it."); reloadOne("items"); return; }
-      if ("postDate" in obj && obj.postDate) return reflow(id, String(obj.postDate), shift);
+      if ("postDate" in obj && obj.postDate) return reflow(id, String(obj.postDate), shift, why);
       if ("dateLocked" in obj) return reflow(id);
+    });
+  }
+  // Untick "Keep this date" on posts that make room for a move. No reflow here:
+  // the move that follows runs it once for everything.
+  function unlockQuiet(ids: string[]): Promise<boolean> {
+    if (!sb || !ids.length) return Promise.resolve(true);
+    return Promise.resolve(sb.from("items").update(itemToRow({ dateLocked: false })).in("id", ids).select("id")).then((res: any) => {
+      if (res.error || !res.data || res.data.length !== ids.length) {
+        toast(res.error ? friendly(res.error) : "Couldn't untick “Keep this date” on the post in the way, so nothing moved.");
+        reloadOne("items"); return false;
+      }
+      return true;
     });
   }
   // Keep one free day between posts: later posts move along (done in the database).
   // With a shift, the posts after it move by the same number of days first.
-  function reflow(pinId: string, chosen?: string, shift?: Plan): Promise<void> {
+  function reflow(pinId: string, chosen?: string, shift?: Plan, why?: string): Promise<void> {
     if (!sb) return Promise.resolve();
     const moveCall = () => shift && shift.days
       ? Promise.resolve(sb.rpc("move_post", { p_pin: pinId, p_from: shift.from, p_days: shift.days, p_all: shift.all, p_dues: shift.dues })).then((res: any) => {
@@ -408,7 +422,7 @@ export function startTracker(): () => void {
         set(); rebuild(); renderAll();
         const v = videos.find((x) => x.id === pinId);
         const msgs: string[] = [];
-        if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " moved to " + fmtShort(v.postDate) + " to keep a free day after the post before it.");
+        if (v && chosen && v.postDate && v.postDate !== chosen) msgs.push(nameOf(v) + " landed on " + fmtShort(v.postDate) + ", not " + fmtShort(chosen) + ". " + (why || "The posting rules don't allow " + fmtShort(chosen) + "."));
         if (shift && shift.days && shift.all) msgs.push("The posts after it moved " + Math.abs(shift.days) + (Math.abs(shift.days) === 1 ? " day " : " days ") + (shift.days > 0 ? "later" : "earlier") + ", keeping a free day between posts.");
         else if (others > 0) msgs.push(others + (others === 1 ? " other item moved" : " other items moved") + " to keep posts a day apart and assets ready in time.");
         if (msgs.length) toast(msgs.join(" "));
@@ -1047,8 +1061,12 @@ export function startTracker(): () => void {
     for (const k in h) { if (SPEND_KEYS.indexOf(k) >= 0) spendTouched = true; else itemPart[k] = h[k]; }
     const plan = shiftPlan[id];
     const label = orig ? changeLabel(orig, itemPart, plan) : "";
-    delete held[id]; delete shiftPlan[id]; delete shiftPrompt[id];
-    if (Object.keys(itemPart).length) tracked(label, () => save(id, itemPart, itemPart.postDate ? plan : undefined));
+    const nd = itemPart.postDate ? String(itemPart.postDate) : "";
+    const free = nd ? (unlockAlso[id] || []) : [];
+    let why = "";
+    if (nd) { const l = landing(id, nd); if (l.sim[id] && l.sim[id] !== nd) why = whyNot(id, nd, l.sim, l.free); }
+    delete held[id]; delete shiftPlan[id]; delete shiftPrompt[id]; delete unlockAlso[id];
+    if (Object.keys(itemPart).length) tracked(label, () => unlockQuiet(free).then((ok) => ok ? save(id, itemPart, nd ? plan : undefined, why) : undefined));
     if (spendTouched && orig) {
       const v = { ...orig, ...h } as Item;
       submitSpend(v, num(v.spentIG), num(v.spentTT), String(v.spendNote || ""));
@@ -1112,7 +1130,7 @@ export function startTracker(): () => void {
       loadAll();
     }).catch(() => { undoBusy = false; renderUndo(); });
   }
-  function cancelItem(id: string) { delete held[id]; delete pausePrompt[id]; delete closePrompt[id]; delete shiftPrompt[id]; delete shiftPlan[id]; renderAll(true); }
+  function cancelItem(id: string) { delete held[id]; delete unlockAlso[id]; delete pausePrompt[id]; delete closePrompt[id]; delete shiftPrompt[id]; delete shiftPlan[id]; renderAll(true); }
   const viewOf = (v: Item): Item => (held[v.id] ? ({ ...v, ...held[v.id] } as Item) : v);
   const onLeave = (e: BeforeUnloadEvent) => { if (Object.keys(held).length) { e.preventDefault(); e.returnValue = ""; } };
 
@@ -1133,7 +1151,7 @@ export function startTracker(): () => void {
   function setPost(v: Item, val: string) {
     if (val && isNoPost(val)) { toast("Nobody posts on " + fmt(val) + ". No-post days: " + noPostText() + "."); renderAll(true); return; }
     const orig = videos.find((x) => x.id === v.id);
-    delete shiftPlan[v.id]; delete shiftPrompt[v.id];
+    delete shiftPlan[v.id]; delete shiftPrompt[v.id]; delete unlockAlso[v.id];
     if (orig && orig.postDate && val && val !== orig.postDate && laterPosts(v.id, orig.postDate).length) { shiftPrompt[v.id] = val; renderAll(true); return; }
     if (orig && orig.postDate && val && val !== orig.postDate) shiftPlan[v.id] = { from: orig.postDate, days: dayDiff(val, orig.postDate), dues: shiftDues[v.id] !== false, all: false };
     afterShift(v, val);
@@ -1150,10 +1168,11 @@ export function startTracker(): () => void {
   }
   // Where posts will land after a change: the same rules as reflow_schedule
   // in the database (free day between posts, no-post days, fixed posts stay).
-  function simSchedule(over: Record<string, string>, pin: string): Record<string, string> {
+  // `free`: posts with "Keep this date" that will be unticked with this change.
+  function simSchedule(over: Record<string, string>, pin: string, free: string[] = []): Record<string, string> {
     const order = (sid: string) => SERIES.findIndex((x) => x.id === sid);
     const all = videos.filter((x) => typeOf(x) !== "asset" && (over[x.id] || x.postDate))
-      .map((x) => ({ v: x, d: over[x.id] || x.postDate, fixed: fixedPost(x) }));
+      .map((x) => ({ v: x, d: over[x.id] || x.postDate, fixed: fixedPost(x) && free.indexOf(x.id) < 0 }));
     const list = all.filter((p) => typeOf(p.v) !== "intro" || p.fixed);
     const fixedDays = list.filter((p) => p.fixed && !p.v.closeOk).map((p) => p.d);
     list.sort((a, b) => a.d.localeCompare(b.d) || (+(b.v.id === pin) - +(a.v.id === pin)) || (+b.fixed - +a.fixed) || order(a.v.series) - order(b.v.series) || a.v.id.localeCompare(b.v.id));
@@ -1182,25 +1201,77 @@ export function startTracker(): () => void {
     intros.forEach((p) => { if (!out[p.v.id]) out[p.v.id] = p.d; });
     return out;
   }
+  // Where a moved post (and everything it pushes) will really land.
+  function landing(id: string, nd: string) {
+    const plan = shiftPlan[id], free = unlockAlso[id] || [], days = plan ? plan.days : 0;
+    const over: Record<string, string> = {}; over[id] = nd;
+    const moving = plan && plan.all ? laterPosts(id, plan.from).filter((x) => !fixedPost(x) || free.indexOf(x.id) >= 0) : [];
+    moving.forEach((x) => { over[x.id] = ymd(addDays(pd(x.postDate), days)); });
+    return { over, moving, days, free, sim: simSchedule(over, id, free) };
+  }
+  function fixedWhy(x: Item) {
+    if (rank(x.stage) >= 5) return "it's already " + String(x.stage).toLowerCase();
+    if (!boostOpen(x)) return "its boost has started";
+    if (x.closeOk) return "it's allowed back to back";
+    return "“Keep this date” is ticked";
+  }
+  // The posts that stop a post landing on the day it was given.
+  function blockers(id: string, nd: string, sim: Record<string, string>, free: string[]) {
+    const me = videos.find((x) => x.id === id); if (!me) return { fixed: [] as Item[], loose: [] as Item[] };
+    const near = videos.filter((x) => x.id !== id && typeOf(x) !== "asset" && !x.closeOk && sim[x.id] && Math.abs(dayDiff(sim[x.id], nd)) < 2
+      && !(x.series === me.series && (typeOf(x) === "intro" || typeOf(me) === "intro")));
+    const isFixed = (x: Item) => fixedPost(x) && free.indexOf(x.id) < 0;
+    return { fixed: near.filter(isFixed), loose: near.filter((x) => !isFixed(x) && sim[x.id] < nd) };
+  }
+  // In plain words: why a post won't land on the day it was given.
+  function whyNot(id: string, nd: string, sim: Record<string, string>, free: string[]) {
+    const b = blockers(id, nd, sim, free), out: string[] = [];
+    b.fixed.forEach((x) => out.push(nameOf(x) + " (" + fmtShort(x.postDate) + ") can't move because " + fixedWhy(x) + ", and posts need a free day either side of it."));
+    b.loose.forEach((x) => out.push(nameOf(x) + " posts " + fmtShort(sim[x.id]) + ", and posts keep a free day between them."));
+    const skipped: string[] = [];
+    for (let d = ymd(addDays(pd(nd), 1)); sim[id] && d < sim[id]; d = ymd(addDays(pd(d), 1))) if (isNoPost(d)) skipped.push(fmtShort(d));
+    if (skipped.length) out.push(skipped.join(" and ") + (skipped.length === 1 ? " is a no-post day." : " are no-post days."));
+    if (!out.length) out.push("The posting rules don't allow that day.");
+    return out.join(" ");
+  }
   // "Pressing Done will…": everything a change affects, shown above the Done button.
   function fillEffects(box: any, id: string) {
     const orig = videos.find((x) => x.id === id), h = held[id]; if (!orig || !h) return;
     const view = { ...orig, ...h } as Item, plan = shiftPlan[id], tk = ymd(today());
-    const lines: Kid[] = [], warns: string[] = [];
+    const lines: Kid[] = [], warns: string[] = [], acts: Kid[] = [];
     const more = (arr: string[], max: number) => arr.length > max ? arr.slice(0, max).concat("and " + (arr.length - max) + " more") : arr;
     if ("postDate" in h) {
       const nd = String(h.postDate || ""), od = orig.postDate;
       lines.push("Post date: " + (od ? fmt(od) : "none") + " → " + (nd ? fmt(nd) : "none") + ".");
       if (nd) {
-        const days = plan ? plan.days : 0, over: Record<string, string> = {}; over[id] = nd;
-        const moving = plan && plan.all ? laterPosts(id, plan.from).filter((x) => !fixedPost(x)) : [];
-        moving.forEach((x) => { over[x.id] = ymd(addDays(pd(x.postDate), days)); });
-        const sim = simSchedule(over, id);
+        const { over, moving, days, free, sim } = landing(id, nd);
+        free.forEach((fid) => {
+          const x = videos.find((y) => y.id === fid); if (!x) return;
+          const k = el("button", { class: "btn", type: "button", text: "Keep " + nameOf(x) + " fixed" });
+          k.addEventListener("click", () => { unlockAlso[id] = free.filter((y) => y !== fid); showDone(id); });
+          lines.push(el("span", {}, ["“Keep this date” is unticked on " + nameOf(x) + " so it can make room. ", k]));
+        });
         if (moving.length) lines.push(moving.length + (moving.length === 1 ? " post" : " posts") + " after it move " + Math.abs(days) + (Math.abs(days) === 1 ? " day " : " days ") + (days > 0 ? "later" : "earlier") + ", with their planned boosts.");
         const pushed = videos.filter((x) => x.id !== id && sim[x.id] && sim[x.id] !== (over[x.id] || x.postDate))
           .map((x) => nameOf(x) + " is pushed " + fmtShort(over[x.id] || x.postDate) + " → " + fmtShort(sim[x.id]) + " to keep a free day.");
         more(pushed, 6).forEach((t) => lines.push(t));
-        if (sim[id] && sim[id] !== nd) warns.push(nameOf(orig) + " itself will land on " + fmt(sim[id]) + ", not " + fmt(nd) + ", to keep a free day after the post before it.");
+        if (sim[id] && sim[id] !== nd) {
+          warns.push(nameOf(orig) + " will land on " + fmt(sim[id]) + ", not " + fmt(nd) + ". " + whyNot(id, nd, sim, free));
+          // Ways to get the day that was asked for.
+          blockers(id, nd, sim, free).fixed
+            .filter((x) => x.dateLocked && !x.closeOk && rank(x.stage) < 5 && boostOpen(x) && canField("postDate", x))
+            .forEach((x) => {
+              const b = el("button", { class: "btn prim", type: "button", text: "Let " + nameOf(x) + " move to make room" });
+              b.addEventListener("click", () => { unlockAlso[id] = free.concat(x.id); showDone(id); });
+              acts.push(b);
+            });
+          if (isAdmin()) {
+            const a = el("button", { class: "btn danger", type: "button", text: "Post on " + fmtShort(nd) + " anyway" });
+            a.addEventListener("click", () => { delete unlockAlso[id]; applyPost(orig, nd, true); });
+            acts.push(a);
+          }
+          if (acts.length) acts.push(el("span", { class: "hint t-muted", text: "“Anyway” lets this post sit right next to another one. Nothing else moves." }));
+        }
         // Edit due dates
         const dues: string[] = [];
         [orig, ...moving].forEach((x) => {
@@ -1271,6 +1342,7 @@ export function startTracker(): () => void {
     box.appendChild(el("div", { class: "fxh", text: "Pressing Done will:" }));
     box.appendChild(el("ul", { class: "fxlist" }, lines.map((t) => el("li", {}, [t]))));
     warns.forEach((t) => box.appendChild(el("div", { class: "fxwarn", text: "⚠ " + t })));
+    if (acts.length) box.appendChild(el("div", { class: "prompt dayapart" }, acts));
   }
   function chooseShift(v: Item, val: string, yes: boolean) {
     const orig = videos.find((x) => x.id === v.id);
@@ -1961,7 +2033,7 @@ export function startTracker(): () => void {
   }
   function afterRole() {
     if (disposed) return;
-    loaded = false; held = {}; confirming = {}; unlocking = {}; pausePrompt = {}; shiftPrompt = {}; shiftPlan = {}; closePrompt = {}; undoInfo = null;
+    loaded = false; held = {}; confirming = {}; unlocking = {}; pausePrompt = {}; shiftPrompt = {}; shiftPlan = {}; closePrompt = {}; unlockAlso = {}; undoInfo = null;
     if (!isAdmin()) teamOpen = false;
     layout(); renderAuthBar(); renderTeam(); setStatus(); subscribe(); loadAll(); renderAll(true);
   }

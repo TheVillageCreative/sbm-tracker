@@ -120,4 +120,10 @@ First use: Tommaso 1 from 5 Jan to Mon 11 Jan 2027, everything after it +6 days.
 ### 5. Intro the day before Reel 1 (migration 010) — built locally, not pushed
 Running 010 also re-runs the schedule once. On LIVE (18 Dec): Bank visit intro stays 18 Dec (today), Bank visit 1 → 19 Dec, Bank visit 2 → 21 Dec; Tommaso intro → Mon 11 Jan.
 
-### 6. (next idea)
+### 6. Say why a move doesn't land, and offer a way through (site only, no migration) — built locally, not pushed
+Asked 2026-12-22: moving a Bank visit from 27 Dec to 22 Dec said Done but it stayed on 27 Dec. The reason: Money Model 1 on 23 Dec has "Keep this date", so 22–24 Dec are blocked, and 25–26 Dec are no-post days.
+- "Pressing Done will…" now says the real reason (which post is in the way and why it's fixed, the post before it, no-post days skipped). The toast after saving says the same.
+- If the post in the way only has "Keep this date" (not posted, no boost started), a **"Let <post> move to make room"** button unticks it as part of the same Done (`unlockAlso` in `lib/tracker.ts`), so the schedule pushes it on. Poster or super admin only. "Keep <post> fixed" takes that back.
+- A super admin also gets **"Post on <day> anyway"** right there (sets `close_ok`).
+
+### 7. (next idea)
